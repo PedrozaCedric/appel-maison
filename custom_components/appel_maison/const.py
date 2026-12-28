@@ -18,7 +18,7 @@ HISTORY_STORAGE_KEY: Final = f"{DOMAIN}.history"
 
 # The Android app, and the broadcast it receives from the official Home
 # Assistant app (backup channel, see push.py).
-ANDROID_PACKAGE: Final = "ch.appelmaison.app"
+ANDROID_PACKAGE: Final = "app.appelmaison"
 ANDROID_PUSH_ACTION: Final = "ch.appelmaison.PUSH"
 # Backup channel of a phone: found from its model, or none.
 NOTIFY_AUTO: Final = "auto"

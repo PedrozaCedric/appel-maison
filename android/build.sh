@@ -20,10 +20,10 @@ OUT=$B/AppelMaison-$VERSION_NAME
 rm -rf $B && mkdir -p $B/{gen,classes,zxing,base/manifest,base/dex}
 
 # Android Studio lit l'identifiant dans build.gradle ; aapt2, dans le manifeste.
-sed -e 's/<manifest /<manifest package="ch.appelmaison.app" /' -e 's/"specialUse"/"dataSync"/' \
+sed -e 's/<manifest /<manifest package="app.appelmaison" /' -e 's/android:name="\./android:name="ch.appelmaison.app./' -e 's/"specialUse"/"dataSync"/' \
     $MAIN/AndroidManifest.xml > $B/AndroidManifest.xml
 aapt2 compile --dir $MAIN/res -o $B/res.zip
-aapt2 link --proto-format -I $FRAMEWORK --manifest $B/AndroidManifest.xml -A $MAIN/assets --java $B/gen \
+aapt2 link --proto-format -I $FRAMEWORK --manifest $B/AndroidManifest.xml -A $MAIN/assets --java $B/gen --custom-package ch.appelmaison.app \
     --min-sdk-version 26 --target-sdk-version 36 \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" -o $B/proto.zip $B/res.zip
 unzip -q $B/proto.zip -d $B/base

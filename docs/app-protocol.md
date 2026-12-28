@@ -99,7 +99,7 @@ Two channels carry the same messages (see `push.py`); the app ignores duplicates
   integration was unloaded: reconnect.
 - **Backup**: the official Home Assistant app of the phone receives
   `command_broadcast_intent` and broadcasts `ch.appelmaison.PUSH` to
-  `ch.appelmaison.app` with the extras `device`, `kind` and `payload`.
+  `app.appelmaison` with the extras `device`, `kind` and `payload`.
 
 `payload` is encrypted:
 
