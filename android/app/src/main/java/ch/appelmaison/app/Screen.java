@@ -269,8 +269,7 @@ final class Screen {
             case "text":
                 return boundText(e);
             case "tts":
-                bindSpeech(e);
-                return gap(0);
+                return speech(e);
             case "entity":
                 return entityRow(J.str(e, "entity_id", ""), e.optBoolean("show_icon", true));
             case "entity_list":
@@ -390,7 +389,17 @@ final class Screen {
         return view;
     }
 
-    private void bindSpeech(final JSONObject e) {
+    /** Message parlé : aussi écrit, avec la même allure que dans le panneau. */
+    private View speech(final JSONObject e) {
+        final LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(shape(0x33FFFFFF, dp(12)));
+        TextView icon = icon("mdi:account-voice", 22, WHITE);
+        icon.setPadding(0, 0, dp(10), 0);
+        row.addView(icon);
+        final TextView caption = text("", 16, WHITE, 400);
+        row.addView(caption, new LinearLayout.LayoutParams(0, WRAP, 1));
         bindings.add(
                 new Runnable() {
                     private boolean done;
@@ -398,11 +407,16 @@ final class Screen {
                     @Override
                     public void run() {
                         String value = content(e);
-                        if (done || value == null || value.trim().isEmpty()) return;
+                        boolean empty = value == null || value.trim().isEmpty();
+                        row.setVisibility(empty ? View.GONE : View.VISIBLE);
+                        if (empty) return;
+                        caption.setText(value.trim());
+                        if (done) return;
                         done = true;
                         speeches.add(value.trim());
                     }
                 });
+        return row;
     }
 
     private View entityRow(final String id, boolean showIcon) {

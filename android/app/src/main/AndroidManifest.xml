@@ -17,6 +17,13 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
+    <!-- Sans cela, Android 11 et plus cache la synthèse vocale à l'app. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- cleartext : un Home Assistant local est souvent en http://192.168... -->
     <application
         android:name=".App"

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -282,8 +283,14 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
                             new TextToSpeech.OnInitListener() {
                                 @Override
                                 public void onInit(int status) {
-                                    if (status != TextToSpeech.SUCCESS || speech == null) return;
-                                    speech.setLanguage(Locale.getDefault());
+                                    if (speech == null) return;
+                                    if (status != TextToSpeech.SUCCESS) {
+                                        Calls.toast("Synthèse vocale indisponible sur ce téléphone");
+                                        return;
+                                    }
+                                    if (speech.setLanguage(Locale.getDefault()) < TextToSpeech.LANG_AVAILABLE) {
+                                        speech.setLanguage(Locale.FRENCH);
+                                    }
                                     speech.setOnUtteranceProgressListener(new Duck());
                                     speechReady = true;
                                     speak();
@@ -292,6 +299,18 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
             return;
         }
         if (!speechReady) return;
+        // Même volume que la sonnerie de l'appel, celui des médias une fois répondu.
+        boolean ringing = call != null && !call.mine;
+        speech.setAudioAttributes(
+                new AudioAttributes.Builder()
+                        .setUsage(
+                                !ringing
+                                        ? AudioAttributes.USAGE_MEDIA
+                                        : call.priority.equals("critical")
+                                                ? AudioAttributes.USAGE_ALARM
+                                                : AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build());
         for (String text : screen.speeches) speech.speak(text, TextToSpeech.QUEUE_ADD, null, "appel");
         screen.speeches.clear();
     }
