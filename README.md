@@ -61,7 +61,11 @@ data:
 `appel_maison.cancel_call` arrête l'appel. Événements : `appel_maison_call_started`,
 `_answered`, `_declined`, `_missed`, `_ended`, `_action_executed`.
 
-Priorité **critique** : sonne avec le volume du réveil, même en mode silencieux.
+Sonnerie selon la priorité de l'appel, réglable sur chaque téléphone dans l'app :
+
+- **critique** : son et volume du réveil, même en mode silencieux ;
+- **urgente** : sonnerie du téléphone ;
+- **normale** : vibreur seul.
 
 ## Compiler
 

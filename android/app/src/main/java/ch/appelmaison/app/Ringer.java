@@ -11,42 +11,62 @@ import android.util.Log;
 import java.io.IOException;
 
 /**
- * Sonnerie en boucle et vibreur. Un appel « critique » sonne comme un réveil :
- * il s'entend même en mode silencieux ou « Ne pas déranger ».
+ * Sonnerie en boucle et vibreur, selon la priorité de l'appel :
+ * - critique : volume du réveil, s'entend même en silencieux ou « Ne pas déranger » ;
+ * - urgente : sonnerie d'appel ;
+ * - normale : vibreur seul, sauf autre choix dans l'app.
  */
 final class Ringer {
-    private static final long[] PATTERN = {0, 800, 700};
+    private static final long[] INSISTENT = {0, 400, 200, 400, 200, 400, 600};
+    private static final long[] REGULAR = {0, 800, 700};
+    private static final long[] DISCREET = {0, 300, 200, 300, 1700};
 
     private final Context context;
     private MediaPlayer player;
-    private boolean ringing;
-    private boolean critical;
+    /** Priorité de l'appel qui sonne ; null au repos. */
+    private String ringing;
 
     Ringer(Context context) {
         this.context = context;
     }
 
-    void start(boolean asAlarm) {
-        if (ringing && critical == asAlarm) return;
+    void start(String priority) {
+        if (priority.equals(ringing)) return;
         stop();
-        ringing = true;
-        critical = asAlarm;
+        ringing = priority;
+        boolean alarm = priority.equals("critical");
+        boolean vibrateOnly = new Prefs(context).vibrateOnly(priority);
         int mode = ((AudioManager) context.getSystemService(Context.AUDIO_SERVICE)).getRingerMode();
+        // Vibreur seul : comme une notification, car Android peut couper le
+        // vibreur des sonneries quand le téléphone n'est pas en mode vibreur.
+        int usage =
+                alarm
+                        ? AudioAttributes.USAGE_ALARM
+                        : vibrateOnly
+                                ? AudioAttributes.USAGE_NOTIFICATION
+                                : AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
         AudioAttributes audio =
                 new AudioAttributes.Builder()
-                        .setUsage(asAlarm ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setUsage(usage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build();
-        if (asAlarm || mode == AudioManager.RINGER_MODE_NORMAL) play(audio);
-        if (asAlarm || mode != AudioManager.RINGER_MODE_SILENT) {
-            ((Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE)).vibrate(PATTERN, 0, audio);
+        if (alarm || (!vibrateOnly && mode == AudioManager.RINGER_MODE_NORMAL)) play(priority, audio);
+        if (alarm || mode != AudioManager.RINGER_MODE_SILENT) {
+            long[] pattern = alarm ? INSISTENT : priority.equals("high") ? REGULAR : DISCREET;
+            ((Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE)).vibrate(pattern, 0, audio);
         }
     }
 
-    private void play(AudioAttributes audio) {
-        String chosen = new Prefs(context).ringtone();
+    /** Son par défaut d'une priorité : réveil pour un appel critique. */
+    static int soundType(String priority) {
+        return priority.equals("critical") ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_RINGTONE;
+    }
+
+    private void play(String priority, AudioAttributes audio) {
+        String chosen = new Prefs(context).ringtone(priority);
         Uri[] candidates = {
             chosen == null ? null : Uri.parse(chosen),
+            RingtoneManager.getActualDefaultRingtoneUri(context, soundType(priority)),
             RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
@@ -75,9 +95,9 @@ final class Ringer {
     }
 
     void stop() {
-        if (!ringing) return;
+        if (ringing == null) return;
         silence();
-        ringing = false;
+        ringing = null;
     }
 
     /** Coupe le son de cet appel, qui reste affiché. */

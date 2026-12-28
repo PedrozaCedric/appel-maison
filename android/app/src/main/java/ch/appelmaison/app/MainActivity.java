@@ -24,16 +24,30 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.IOException;
+import java.util.Arrays;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Association, état de la connexion, autorisations, sonnerie. */
 public final class MainActivity extends Activity implements Link.StateListener, Calls.Listener {
     private static final int SCAN = 1;
-    private static final int RINGTONE = 2;
+    /** Suivi du rang dans PRIORITIES. */
+    private static final int RINGTONE = 10;
+    private static final String[] PRIORITIES = {"critical", "high", "normal"};
 
     private LinearLayout page;
     private boolean pairing;
+    /** Sonnerie à l'essai. */
+    private Ringer sample;
+    private final Runnable endPreview =
+            new Runnable() {
+                @Override
+                public void run() {
+                    page.removeCallbacks(this);
+                    if (sample != null) sample.stop();
+                    sample = null;
+                }
+            };
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -74,6 +88,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
 
     @Override
     protected void onStop() {
+        endPreview.run();
         Link.get(this).removeListener(this);
         Calls.removeListener(this);
         super.onStop();
@@ -86,6 +101,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
 
     @Override
     public void onCallsChanged() {
+        if (Calls.front() != null) endPreview.run();
         draw();
     }
 
@@ -160,16 +176,10 @@ public final class MainActivity extends Activity implements Link.StateListener, 
             text(names.toString());
         }
 
-        heading("Sonnerie");
-        text(ringtoneName(prefs));
-        button(
-                "Choisir la sonnerie",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        chooseRingtone(prefs);
-                    }
-                });
+        heading("Sonneries");
+        ringtone(prefs, "critical", "Critique", "Volume du réveil, même en silencieux.");
+        ringtone(prefs, "high", "Urgente", "Suit le mode du téléphone.");
+        ringtone(prefs, "normal", "Normale", "Suit le mode du téléphone.");
 
         heading("Ce téléphone");
         text("Version " + Prefs.VERSION);
@@ -359,36 +369,92 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         if (result != RESULT_OK || data == null) return;
         if (request == SCAN) {
             ask(data.getStringExtra("text"));
-        } else if (request == RINGTONE) {
+        } else if (request >= RINGTONE && request < RINGTONE + PRIORITIES.length) {
             Uri uri = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
-            new Prefs(this).ringtone(uri == null ? null : uri.toString());
+            boolean standard = uri == null || RingtoneManager.isDefault(uri);
+            new Prefs(this).ringtone(PRIORITIES[request - RINGTONE], standard ? null : uri.toString());
             draw();
         }
     }
 
     // Sonnerie -------------------------------------------------------------
 
-    private String ringtoneName(Prefs prefs) {
-        if (prefs.ringtone() == null) return "Celle du téléphone";
+    private void ringtone(final Prefs prefs, final String priority, final String label, String rule) {
+        text(label + " : " + ringtoneName(prefs, priority) + "\n" + rule);
+        button(
+                "Régler « " + label + " »",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        ringtoneMenu(prefs, priority, label);
+                    }
+                });
+    }
+
+    private void ringtoneMenu(final Prefs prefs, final String priority, String label) {
+        // Une alarme doit toujours s'entendre : pas de vibreur seul.
+        final boolean critical = priority.equals("critical");
+        String[] choices =
+                critical
+                        ? new String[] {"Choisir la sonnerie", "Essayer 5 secondes"}
+                        : new String[] {"Choisir la sonnerie", "Essayer 5 secondes", "Vibreur seul"};
+        new AlertDialog.Builder(this)
+                .setTitle("Appel de priorité « " + label + " »")
+                .setItems(
+                        choices,
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                if (which == 0) {
+                                    chooseRingtone(prefs, priority);
+                                } else if (which == 1) {
+                                    preview(priority);
+                                } else {
+                                    prefs.vibrateOnly(priority, true);
+                                    draw();
+                                }
+                            }
+                        })
+                .show();
+    }
+
+    /** Sonne comme le ferait un vrai appel de cette priorité. */
+    private void preview(String priority) {
+        // Un vrai appel est en cours : ne pas s'y mêler.
+        if (Calls.front() != null) return;
+        endPreview.run();
+        sample = new Ringer(this);
+        sample.start(priority);
+        page.postDelayed(endPreview, 5000);
+    }
+
+    private String ringtoneName(Prefs prefs, String priority) {
+        if (prefs.vibrateOnly(priority)) return "vibreur seul";
+        String standard = priority.equals("critical") ? "son du réveil" : "sonnerie du téléphone";
+        if (prefs.ringtone(priority) == null) return standard;
         try {
-            Ringtone tone = RingtoneManager.getRingtone(this, Uri.parse(prefs.ringtone()));
-            return tone == null ? "Celle du téléphone" : tone.getTitle(this);
+            Ringtone tone = RingtoneManager.getRingtone(this, Uri.parse(prefs.ringtone(priority)));
+            return tone == null ? standard : tone.getTitle(this);
         } catch (RuntimeException err) {
-            return "Celle du téléphone";
+            return standard;
         }
     }
 
-    private void chooseRingtone(Prefs prefs) {
+    private void chooseRingtone(Prefs prefs, String priority) {
+        int type = Ringer.soundType(priority);
+        Uri standard = RingtoneManager.getDefaultUri(type);
+        String chosen = prefs.ringtone(priority);
         Intent picker =
                 new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, type)
                         .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
-        if (prefs.ringtone() != null) {
-            picker.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(prefs.ringtone()));
-        }
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                        .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, standard)
+                        .putExtra(
+                                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                                chosen == null ? standard : Uri.parse(chosen));
         try {
-            startActivityForResult(picker, RINGTONE);
+            startActivityForResult(picker, RINGTONE + Arrays.asList(PRIORITIES).indexOf(priority));
         } catch (ActivityNotFoundException err) {
             message("Pas de sélecteur de sonnerie sur ce téléphone.");
         }

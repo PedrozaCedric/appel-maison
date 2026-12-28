@@ -272,6 +272,9 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
 
     private void speak() {
         if (screen == null || screen.speeches.isEmpty()) return;
+        // Un appel réglé sur « vibreur seul » ne parle pas avant qu'on réponde.
+        Calls.Call call = current();
+        if (call != null && !call.mine && new Prefs(this).vibrateOnly(call.priority)) return;
         if (speech == null) {
             speech =
                     new TextToSpeech(

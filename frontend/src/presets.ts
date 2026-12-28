@@ -41,7 +41,7 @@ export const CALL_TYPES: Record<CallType, CallTypeInfo> = {
 
 export const PRIORITIES: readonly (readonly [Priority, string])[] = [
   ["critical", "Critique"],
-  ["high", "Haute"],
+  ["high", "Urgente"],
   ["normal", "Normale"],
 ];
 

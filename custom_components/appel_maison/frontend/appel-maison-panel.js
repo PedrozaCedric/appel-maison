@@ -3738,7 +3738,7 @@ var q = {
 	}
 }, Tn = [
 	["critical", "Critique"],
-	["high", "Haute"],
+	["high", "Urgente"],
 	["normal", "Normale"]
 ], En = class {
 	constructor() {
@@ -4114,7 +4114,10 @@ var Ln = {
 	id: "Identifiant",
 	priority: "Priorité",
 	enabled: "Activé"
-}, Rn = { id: "Utilisé par appel_maison.trigger_call ; non modifiable après l'enregistrement." }, zn = class extends Z {
+}, Rn = {
+	priority: "Critique : volume du réveil, même en silencieux. Urgente : sonnerie. Normale : vibreur seul. Chaque téléphone peut changer ses sonneries dans l'app.",
+	id: "Utilisé par appel_maison.trigger_call ; non modifiable après l'enregistrement."
+}, zn = class extends Z {
 	_onChange(e) {
 		let t = this.definition, n = e.name ?? "", r = this.isNew && t.id === Mn(t.name) && e.id === t.id;
 		this.patch({

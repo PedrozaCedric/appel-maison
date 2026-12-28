@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** Association et réglages, dans l'espace privé de l'app (jamais sauvegardés). */
 final class Prefs {
-    static final String VERSION = "1.1.1";
+    static final String VERSION = "1.2.0";
 
     private final SharedPreferences prefs;
 
@@ -63,12 +63,25 @@ final class Prefs {
         prefs.edit().putString("config", json).apply();
     }
 
-    String ringtone() {
-        return prefs.getString("ringtone", null);
+    /** Son choisi pour une priorité ; null : celui par défaut. */
+    String ringtone(String priority) {
+        // Avant la 1.2.0, une seule sonnerie servait à tous les appels.
+        String old = priority.equals("high") ? prefs.getString("ringtone", null) : null;
+        return prefs.getString("ringtone_" + priority, old);
     }
 
-    void ringtone(String uri) {
-        prefs.edit().putString("ringtone", uri).apply();
+    void ringtone(String priority, String uri) {
+        prefs.edit().putString("ringtone_" + priority, uri).putBoolean("vibrate_only_" + priority, false).apply();
+    }
+
+    /** Vibreur sans son. Jamais pour un appel critique ; d'origine pour un appel normal. */
+    boolean vibrateOnly(String priority) {
+        return !priority.equals("critical")
+                && prefs.getBoolean("vibrate_only_" + priority, priority.equals("normal"));
+    }
+
+    void vibrateOnly(String priority, boolean value) {
+        prefs.edit().putBoolean("vibrate_only_" + priority, value).apply();
     }
 
     boolean askedNotifications() {

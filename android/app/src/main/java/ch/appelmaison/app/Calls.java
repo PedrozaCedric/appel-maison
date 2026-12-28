@@ -395,7 +395,7 @@ final class Calls {
             shown = null;
         } else {
             if (front.mine) ringer.stop();
-            else ringer.start(front.priority.equals("critical"));
+            else ringer.start(front.priority);
             // Nouvel appel : une notification neuve, qui s'affiche à nouveau.
             boolean fresh = !front.id.equals(shown);
             if (fresh) manager.cancel(CALL_ID);

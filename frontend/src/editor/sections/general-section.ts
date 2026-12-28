@@ -14,6 +14,8 @@ const LABELS = {
 };
 
 const HELPERS = {
+  priority:
+    "Critique : volume du réveil, même en silencieux. Urgente : sonnerie. Normale : vibreur seul. Chaque téléphone peut changer ses sonneries dans l'app.",
   id: "Utilisé par appel_maison.trigger_call ; non modifiable après l'enregistrement.",
 };
 
