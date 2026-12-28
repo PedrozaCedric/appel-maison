@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  img, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: __FIT__; }
+  .off { visibility: hidden; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+         color: #bbb; font: 14px sans-serif; text-align: center; }
+</style>
+</head>
+<body>
+<div id="msg">Caméra…</div>
+<img id="still" class="off" alt="">
+<video id="hls" class="off" playsinline autoplay></video>
+<video id="rtc" class="off" playsinline autoplay></video>
+<script src="/__appel_maison/hls.js"></script>
+<script>
+// Comme l'interface de Home Assistant : photo tout de suite, puis HLS et WebRTC
+// en parallèle. WebRTC (sans délai) remplace HLS dès qu'il a une image.
+const entity = "__ENTITY__", muted = __MUTED__;
+const $ = (id) => document.getElementById(id);
+const waiting = {};
+let next = 1;
+// Pont vers l'app, qui parle à Home Assistant.
+window.fromApp = (id, kind, text) => { const w = waiting[id]; if (w) w(kind, JSON.parse(text)); };
+const command = (msg, onEvent) => new Promise((ok, fail) => {
+  const id = next++;
+  waiting[id] = (kind, data) => {
+    if (kind === "event") return onEvent && onEvent(data);
+    if (!onEvent) delete waiting[id];
+    kind === "ok" ? ok(data) : fail(new Error(data));
+  };
+  Bridge.send(id, JSON.stringify({ ...msg, entity_id: entity }), !!onEvent);
+});
+
+let shown = "";
+const RANK = { still: 1, hls: 2, rtc: 3 };
+const show = (id) => {
+  if (RANK[id] < (RANK[shown] || 0)) return;
+  for (const other of ["still", "hls", "rtc"]) $(other).classList.toggle("off", other !== id);
+  $("msg").classList.add("off");
+  shown = id;
+};
+
+let picture = "", live = false;
+const still = () => {
+  if (live || !picture) return;
+  const img = new Image();
+  img.onload = () => { if (live) return; $("still").src = img.src; show("still"); setTimeout(still, 1000); };
+  img.onerror = () => setTimeout(still, 3000);
+  img.src = picture + (picture.includes("?") ? "&" : "?") + "_=" + Date.now();
+};
+
+let hls;
+async function startHls() {
+  const { url } = await command({ type: "camera/stream" });
+  const video = $("hls");
+  video.muted = muted;
+  return new Promise((ok, fail) => {
+    video.onplaying = () => { if (shown !== "rtc") { live = true; show("hls"); } ok(); };
+    if (window.Hls && Hls.isSupported()) {
+      hls = new Hls({ backBufferLength: 30, fragLoadingTimeOut: 30000, manifestLoadingTimeOut: 30000,
+                      levelLoadingTimeOut: 30000, maxLiveSyncPlaybackRate: 2, lowLatencyMode: true });
+      hls.on(Hls.Events.ERROR, (_e, d) => {
+        if (!d.fatal) return;
+        if (d.type === "mediaError") return hls.recoverMediaError();
+        hls.destroy();
+        fail(new Error(d.details));
+      });
+      hls.loadSource(url);
+      hls.attachMedia(video);
+    } else {
+      video.src = url;
+      video.onerror = () => fail(new Error("hls"));
+    }
+    video.play().catch(() => {});
+  });
+}
+
+async function startRtc() {
+  const config = await command({ type: "camera/webrtc/get_client_config" });
+  const pc = new RTCPeerConnection(config.configuration || {});
+  if (config.dataChannel) pc.createDataChannel(config.dataChannel);
+  pc.addTransceiver("audio", { direction: "recvonly" });
+  pc.addTransceiver("video", { direction: "recvonly" });
+  const video = $("rtc"), media = new MediaStream();
+  video.muted = muted;
+  pc.ontrack = (e) => { media.addTrack(e.track); video.srcObject = media; video.play().catch(() => {}); };
+  let session, early = [];
+  const local = (c) => command({ type: "camera/webrtc/candidate", session_id: session, candidate: c.toJSON() }).catch(() => {});
+  pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) session ? local(e.candidate) : early.push(e.candidate); };
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  return new Promise((ok, fail) => {
+    const timer = setTimeout(() => { pc.close(); fail(new Error("webrtc: pas d'image")); }, 15000);
+    const stop = (why) => { clearTimeout(timer); pc.close(); fail(new Error(why)); };
+    video.onplaying = () => {
+      clearTimeout(timer);
+      live = true;
+      show("rtc");
+      if (hls) { hls.destroy(); hls = undefined; }
+      ok();
+    };
+    let ready = Promise.resolve();
+    command({ type: "camera/webrtc/offer", offer: offer.sdp }, (m) => {
+      if (m.type === "session") { session = m.session_id; early.forEach(local); early = []; }
+      else if (m.type === "answer") ready = pc.setRemoteDescription({ type: "answer", sdp: m.answer }).catch((e) => stop(String(e)));
+      else if (m.type === "candidate") ready.then(() => pc.addIceCandidate(m.candidate)).catch(() => {});
+      else if (m.type === "error") stop(m.message);
+    }).catch((e) => stop(String(e)));
+  });
+}
+
+command({ type: "state" }).then((state) => {
+  picture = (state.attributes || {}).entity_picture || "";
+  if (!picture) $("msg").textContent = "Caméra indisponible";
+  still();
+}).catch(() => {});
+
+command({ type: "camera/capabilities" }).then((c) => {
+  const types = c.frontend_stream_types || [];
+  if (types.includes("hls")) startHls().catch((e) => console.log("hls", e));
+  if (types.includes("web_rtc")) startRtc().catch((e) => console.log("rtc", e));
+}).catch(() => {});
+</script>
+</body>
+</html>

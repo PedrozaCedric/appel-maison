@@ -1,0 +1,25 @@
+{
+  "domain": "appel_maison",
+  "name": "Appel Maison",
+  "after_dependencies": [
+    "camera",
+    "mobile_app"
+  ],
+  "codeowners": [
+    "@PedrozaCedric"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/PedrozaCedric/appel-maison",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/PedrozaCedric/appel-maison/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

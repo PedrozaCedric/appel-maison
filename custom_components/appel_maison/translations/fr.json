@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Active Appel Maison. Les appels, les téléphones et les écrans se règlent dans le panneau Appel Maison de la barre latérale."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Déjà configuré. Une seule configuration est possible."
+    }
+  },
+  "services": {
+    "trigger_call": {
+      "name": "Lancer un appel",
+      "description": "Fait sonner les téléphones destinataires d'un appel configuré.",
+      "fields": {
+        "call_id": {"name": "Appel", "description": "Identifiant de l'appel défini dans le panneau Appel Maison."},
+        "variables": {"name": "Variables", "description": "Valeurs disponibles dans les modèles de l'appel."},
+        "overrides": {"name": "Remplacements", "description": "Valeurs qui remplacent celles de l'appel, cette fois seulement (ex. camera_entity)."}
+      }
+    },
+    "cancel_call": {
+      "name": "Annuler un appel",
+      "description": "Arrête sur tous les téléphones les appels en cours.",
+      "fields": {
+        "call_id": {"name": "Appel", "description": "Identifiant de l'appel défini dans le panneau Appel Maison."}
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {"message": "Appel Maison n'est pas chargé."},
+    "unknown_call": {"message": "Appel inconnu : {call_id}."},
+    "call_disabled": {"message": "L'appel {call_id} est désactivé."}
+  }
+}
