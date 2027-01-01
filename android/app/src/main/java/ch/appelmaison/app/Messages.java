@@ -118,6 +118,9 @@ final class Messages {
         } catch (IOException err) {
             Log.w(Api.TAG, "messages : " + err);
         }
+        Set<String> ids = new HashSet<>();
+        for (JSONObject message : messages) ids.add(message.optString("id"));
+        Images.keepOnly(app, ids);
         for (Listener listener : new ArrayList<>(LISTENERS)) listener.onMessagesChanged();
     }
 
@@ -160,6 +163,7 @@ final class Messages {
         all().clear();
         if (!new File(app.getFilesDir(), FILE).delete()) Log.i(Api.TAG, "messages : aucun fichier");
         new Prefs(app).forgetMessages();
+        Images.keepOnly(app, new HashSet<String>());
     }
 
     // Réception ------------------------------------------------------------
@@ -253,7 +257,7 @@ final class Messages {
     // Notification -----------------------------------------------------------
 
     static String imagePath(JSONObject message) {
-        return message.optBoolean("image") ? "/api/appel_maison/message_image/" + message.optString("id") : null;
+        return message.optBoolean("image") ? Images.MESSAGE + message.optString("id") : null;
     }
 
     private static NotificationManager manager() {

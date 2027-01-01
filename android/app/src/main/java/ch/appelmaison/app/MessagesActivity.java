@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.format.DateUtils;
 import android.util.LruCache;
@@ -160,7 +161,7 @@ public final class MessagesActivity extends Activity implements Messages.Listene
         TextView body = text(message.optString("message"), 16, 0xFF202124);
         body.setTextIsSelectable(true);
         card.addView(body);
-        if (Messages.imagePath(message) != null) card.addView(picture(Messages.imagePath(message)), pictureSize());
+        if (Messages.imagePath(message) != null) card.addView(picture(Messages.imagePath(message), at), pictureSize());
 
         JSONObject done = message.optJSONObject("done");
         if (done != null) {
@@ -197,17 +198,17 @@ public final class MessagesActivity extends Activity implements Messages.Listene
         return params;
     }
 
-    private View picture(final String path) {
+    private View picture(final String path, final long at) {
         final ImageView view = new ImageView(this);
         view.setAdjustViewBounds(true);
         view.setMaxHeight(dp(420));
         view.setMinimumHeight(dp(60));
-        view.setContentDescription("Photo du message, toucher pour agrandir");
+        view.setContentDescription("Photo du message, toucher pour agrandir et enregistrer");
         view.setOnClickListener(
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View clicked) {
-                        if (PICTURES.get(path) != null) enlarge(PICTURES.get(path));
+                        if (PICTURES.get(path) != null) enlarge(PICTURES.get(path), path, at);
                     }
                 });
         if (PICTURES.get(path) != null) {
@@ -228,10 +229,11 @@ public final class MessagesActivity extends Activity implements Messages.Listene
         return view;
     }
 
-    private void enlarge(Bitmap bitmap) {
+    private void enlarge(Bitmap bitmap, final String path, final long at) {
         final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         ImageView view = new ImageView(this);
         view.setImageBitmap(bitmap);
+        view.setContentDescription("Photo du message, toucher pour fermer");
         view.setOnClickListener(
                 new View.OnClickListener() {
                     @Override
@@ -239,8 +241,44 @@ public final class MessagesActivity extends Activity implements Messages.Listene
                         dialog.dismiss();
                     }
                 });
-        dialog.setContentView(view);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setFitsSystemWindows(true);
+        box.addView(view, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.setMargins(dp(16), dp(8), dp(16), dp(24));
+        box.addView(saveButton(path, at), params);
+        dialog.setContentView(box);
         dialog.show();
+    }
+
+    private Button saveButton(final String path, final long at) {
+        final Button save = button("Enregistrer dans la galerie");
+        save.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View clicked) {
+                        if (Build.VERSION.SDK_INT < 29) {
+                            Calls.toast("Il faut Android 10 ou plus récent");
+                            return;
+                        }
+                        save.setEnabled(false);
+                        save.setText("Enregistrement…");
+                        Images.save(
+                                getApplicationContext(),
+                                path,
+                                at,
+                                new Images.Saved() {
+                                    @Override
+                                    public void done(String problem) {
+                                        save.setEnabled(problem != null);
+                                        save.setText(problem == null ? "✓ Dans la galerie, album Appel Maison" : "Réessayer l'enregistrement");
+                                        if (problem != null) Calls.toast(problem);
+                                    }
+                                });
+                    }
+                });
+        return save;
     }
 
     // Gestes ---------------------------------------------------------------

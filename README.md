@@ -86,6 +86,8 @@ data:
 ```
 
 - Un téléphone éteint reçoit ses messages à son retour.
+- Toucher une photo l'agrandit ; « Enregistrer dans la galerie » la copie dans
+  l'album Appel Maison (Android 10 ou plus récent).
 - Gardés 30 jours dans Home Assistant (300 au plus), 100 par téléphone.
 - Les boutons d'action demandent le déverrouillage du téléphone et expirent après
   24 h. Ils agissent avec les droits de l'utilisateur du téléphone.
