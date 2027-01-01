@@ -97,6 +97,10 @@ Two channels carry the same messages (see `push.py`); the app ignores duplicates
   the open WebSocket; each event is `{kind, payload}`. Calls already ringing are
   sent again on subscription. `{kind: "channel_closed"}` (no payload) means the
   integration was unloaded: reconnect.
+- `kind: "message"` carries `{id, at, title, message, importance, tag, image, buttons, done}`, with a
+  shortened text. `get_messages` `{device_id}` returns the full ones, newest first;
+  `message_action` `{device_id, message_id, index}` presses a button (24 h at most); the picture is at
+  `/api/appel_maison/message_image/<id>`, with the token of the phone.
 - `test_backup` `{device_id}` sends `kind: "backup_test"` through the backup only, and
   returns `{sent}`. `set_economy` `{device_id, economy}` records that the phone only
   connects during calls.

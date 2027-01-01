@@ -20,6 +20,9 @@ final class Api {
     static final String CHANNEL_CALL = "call";
     static final String CHANNEL_LINK = "link";
     static final String CHANNEL_MISSED = "missed";
+    static final String CHANNEL_MESSAGE = "message";
+    static final String CHANNEL_MESSAGE_HIGH = "message_high";
+    static final String CHANNEL_MESSAGE_LOW = "message_low";
     static final int WATCHDOG_MS = 30 * 60 * 1000;
     private static final int DAY_MS = 24 * 60 * 60 * 1000;
 

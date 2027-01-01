@@ -63,6 +63,38 @@ data:
     camera_entity: camera.portail   # facultatif
 ```
 
+## Messages
+
+Une notification qui reste lisible dans l'app, sans faire sonner le téléphone.
+Dans l'éditeur d'automatisation : action **Appel Maison : Envoyer un message**.
+
+```yaml
+action: appel_maison.send_message
+data:
+  title: "🔔 Sonnette"
+  message: "On sonne à l'entrée à {{ now().strftime('%H:%M') }}"
+  recipients: person.cedric       # facultatif : tous les téléphones sinon
+  camera: camera.entree           # ou image: /config/…/photo.png
+  importance: high                # low (sans son), normal, high
+  tag: sonnette                   # facultatif : remplace le message précédent
+  buttons:                        # facultatif, 3 au maximum
+    - label: Ouvrir
+      action: lock.unlock
+      target: {entity_id: lock.entree}
+    - label: Voir
+      url: https://example.com
+```
+
+- Un téléphone éteint reçoit ses messages à son retour.
+- Gardés 30 jours dans Home Assistant (300 au plus), 100 par téléphone.
+- Les boutons d'action demandent le déverrouillage du téléphone et expirent après
+  24 h. Ils agissent avec les droits de l'utilisateur du téléphone.
+- `image` : le dossier doit figurer dans `allowlist_external_dirs`.
+- Événement à chaque bouton : `appel_maison_message_action` (`tag`, `button`,
+  `device_name`).
+
+## Appels : compléments
+
 `appel_maison.cancel_call` arrête l'appel. Événements : `appel_maison_call_started`,
 `_answered`, `_declined`, `_missed`, `_ended`, `_action_executed`.
 

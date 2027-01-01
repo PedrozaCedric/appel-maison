@@ -37,6 +37,44 @@
           "description": "ID of the call defined in the Appel Maison panel."
         }
       }
+    },
+    "send_message": {
+      "name": "Send message",
+      "description": "Sends a message that stays readable in the app, without ringing.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "Text of the message."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of the message."
+        },
+        "recipients": {
+          "name": "Recipients",
+          "description": "Persons who receive it. Empty: every phone."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "Takes a picture with this camera, or uses this image entity."
+        },
+        "image": {
+          "name": "Picture file",
+          "description": "Path of an existing picture, instead of a camera."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Low: silent. High: shown on top of the screen."
+        },
+        "buttons": {
+          "name": "Buttons",
+          "description": "Up to 3 buttons: label, with an action (target, data) or an url."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "A new message with the same tag replaces the previous one."
+        }
+      }
     }
   },
   "exceptions": {
@@ -48,6 +86,15 @@
     },
     "call_disabled": {
       "message": "The call {call_id} is disabled."
+    }
+  },
+  "selector": {
+    "importance": {
+      "options": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High"
+      }
     }
   }
 }

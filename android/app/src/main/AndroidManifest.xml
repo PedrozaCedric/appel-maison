@@ -50,6 +50,12 @@
         </activity>
 
         <activity
+            android:name=".MessagesActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
             android:name=".ScanActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="false"

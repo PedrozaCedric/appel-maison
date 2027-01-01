@@ -32,6 +32,7 @@ from .const import (
     NOTIFY_NONE,
     PUSH_BACKUP_TEST,
     PUSH_CONFIG_UPDATED,
+    PUSH_MESSAGE,
 )
 from .models import Device
 from .security.crypto import encrypt_payload
@@ -40,6 +41,8 @@ from .timing import now_ms
 _LOGGER = logging.getLogger(__name__)
 
 NOTIFY_TIMEOUT = 10
+# A call is useless later; a message waits for a phone that is off.
+MESSAGE_TTL = 3 * 86400
 # Sent as is, without payload, on the direct channel.
 CHANNEL_CLOSED = "channel_closed"
 
@@ -142,8 +145,10 @@ class PushClient:
             # The direct message is on its way: the backup, slower, must not
             # count as time spent in Home Assistant.
             trace["push_done_at"] = now_ms()
-        # A configuration change can wait for the next connection.
-        if kind != PUSH_CONFIG_UPDATED and await self._send_backup(device, kind, blob):
+        # A configuration change can wait for the next connection, and a
+        # connected phone reads the messages it missed when it connects again.
+        backup = kind != PUSH_CONFIG_UPDATED and not (kind == PUSH_MESSAGE and used)
+        if backup and await self._send_backup(device, kind, blob, high_priority):
             used.append("backup")
         result = "ok" if used else "unreachable"
         if trace is not None:
@@ -170,7 +175,9 @@ class PushClient:
             channel({"kind": kind, "payload": blob})
         return bool(channels)
 
-    async def _send_backup(self, device: Device, kind: str, blob: str) -> bool:
+    async def _send_backup(
+        self, device: Device, kind: str, blob: str, high_priority: bool = True
+    ) -> bool:
         if (action := self.notify_action(device)) is None:
             return False
         try:
@@ -188,8 +195,8 @@ class PushClient:
                                 f"kind:{kind}:String,"
                                 f"payload:{blob}:String"
                             ),
-                            "ttl": 0,
-                            "priority": "high",
+                            "ttl": MESSAGE_TTL if kind == PUSH_MESSAGE else 0,
+                            "priority": "high" if high_priority else "normal",
                         },
                     },
                     blocking=True,

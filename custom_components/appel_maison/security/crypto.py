@@ -30,7 +30,8 @@ def encrypt_payload(key_b64: str, kind: str, payload: dict[str, Any]) -> str:
     """Encrypt ``payload`` for the device owning ``key_b64``."""
     aesgcm = AESGCM(base64.b64decode(key_b64))
     nonce = os.urandom(NONCE_SIZE)
-    plaintext = json.dumps(payload, separators=(",", ":")).encode()
+    # Accents as they are: escaped, they would take three times the room.
+    plaintext = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
     ciphertext = aesgcm.encrypt(nonce, plaintext, associated_data(kind))
     return base64.b64encode(nonce + ciphertext).decode()
 

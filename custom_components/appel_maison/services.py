@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
-from .const import DOMAIN, SERVICE_CANCEL_CALL, SERVICE_TRIGGER_CALL
+from .const import (
+    DOMAIN,
+    SERVICE_CANCEL_CALL,
+    SERVICE_SEND_MESSAGE,
+    SERVICE_TRIGGER_CALL,
+)
 from .runtime import AppelMaisonData, get_runtime
 
 TRIGGER_CALL_SCHEMA = vol.Schema(
@@ -21,6 +34,42 @@ TRIGGER_CALL_SCHEMA = vol.Schema(
     }
 )
 CANCEL_CALL_SCHEMA = vol.Schema({vol.Required("call_id"): cv.string})
+
+
+def _button(value: dict[str, Any]) -> dict[str, Any]:
+    if "url" in value and "action" in value:
+        raise vol.Invalid("a button has either an action or an url")
+    return value
+
+
+SEND_MESSAGE_SCHEMA = vol.Schema(
+    {
+        vol.Required("message"): cv.string,
+        vol.Optional("title"): cv.string,
+        vol.Optional("recipients", default=[]): vol.All(cv.ensure_list, [cv.string]),
+        vol.Exclusive("camera", "picture"): cv.entity_domain(["camera", "image"]),
+        vol.Exclusive("image", "picture"): cv.string,
+        vol.Optional("importance", default="normal"): vol.In(["low", "normal", "high"]),
+        vol.Optional("tag"): cv.string,
+        vol.Optional("buttons", default=[]): vol.All(
+            cv.ensure_list,
+            vol.Length(max=3),
+            [
+                vol.All(
+                    {
+                        vol.Required("label"): vol.All(cv.string, vol.Length(max=40)),
+                        vol.Optional("id"): cv.string,
+                        vol.Optional("url"): vol.All(cv.url, vol.Length(max=400)),
+                        vol.Optional("action"): cv.service,
+                        vol.Optional("target"): dict,
+                        vol.Optional("data"): dict,
+                    },
+                    _button,
+                )
+            ],
+        ),
+    }
+)
 
 
 def _runtime(hass: HomeAssistant) -> AppelMaisonData:
@@ -69,6 +118,26 @@ def async_setup_services(hass: HomeAssistant) -> None:
         data = _runtime(hass)
         await data.calls.async_cancel_definition(service_call.data["call_id"])
 
+    async def send_message(service_call: ServiceCall) -> ServiceResponse:
+        values = service_call.data
+        return await _runtime(hass).messages.async_send(
+            message=values["message"],
+            title=values.get("title"),
+            recipients=values["recipients"],
+            image_entity=values.get("camera"),
+            image_path=values.get("image"),
+            buttons=[dict(button) for button in values["buttons"]],
+            importance=values["importance"],
+            tag=values.get("tag"),
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SEND_MESSAGE,
+        send_message,
+        schema=SEND_MESSAGE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN, SERVICE_TRIGGER_CALL, trigger_call, schema=TRIGGER_CALL_SCHEMA
     )

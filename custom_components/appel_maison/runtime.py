@@ -11,6 +11,7 @@ from .call_manager import CallManager
 from .const import DOMAIN
 from .devices import DeviceManager
 from .history import CallHistory
+from .messages import MessageManager
 from .pairing import PairingCodes
 from .push import PushClient
 from .store import AppelMaisonStore
@@ -28,6 +29,7 @@ class AppelMaisonData:
     triggers: TriggerManager
     pairing: PairingCodes
     history: CallHistory
+    messages: MessageManager
 
 
 type AppelMaisonConfigEntry = ConfigEntry[AppelMaisonData]

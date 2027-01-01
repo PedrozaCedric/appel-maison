@@ -162,6 +162,7 @@ final class Calls {
                         if (kind.equals("incoming_call")) incoming(payload, received);
                         else if (kind.equals("call_cancelled")) cancelled(payload);
                         else if (kind.equals("backup_test")) Power.tested(app);
+                        else if (kind.equals("message")) Messages.incoming(payload);
                     }
                 });
         return true;

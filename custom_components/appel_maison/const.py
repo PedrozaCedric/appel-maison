@@ -26,6 +26,17 @@ NOTIFY_NONE: Final = "none"
 # Checks that the official app really wakes this one up (backup channel only).
 PUSH_BACKUP_TEST: Final = "backup_test"
 
+# Messages (see messages.py): notifications kept on the phones, no ringing.
+PUSH_MESSAGE: Final = "message"
+MESSAGES_STORAGE_KEY: Final = f"{DOMAIN}.messages"
+MESSAGE_MAX_COUNT: Final = 300
+MESSAGE_MAX_DAYS: Final = 30
+# An old "open the door" button must not work days later.
+MESSAGE_ACTION_HOURS: Final = 24
+MESSAGE_IMAGE_URL: Final = f"/api/{DOMAIN}/message_image/{{message_id}}"
+SERVICE_SEND_MESSAGE: Final = "send_message"
+EVENT_MESSAGE_ACTION: Final = f"{DOMAIN}_message_action"
+
 # Frontend panel.
 PANEL_URL_PATH: Final = "appel-maison"
 PANEL_ELEMENT: Final = "appel-maison-panel"

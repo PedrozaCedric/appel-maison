@@ -12,10 +12,16 @@ from http import HTTPStatus
 from aiohttp import web
 import voluptuous as vol
 
-from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
+from homeassistant.components.http import (
+    KEY_HASS,
+    KEY_HASS_REFRESH_TOKEN_ID,
+    KEY_HASS_USER,
+    HomeAssistantView,
+)
 from homeassistant.components.http.ban import log_invalid_auth, process_success_login
 
-from ..const import DOMAIN, IMAGE_URL, PAIR_URL
+from ..const import DOMAIN, IMAGE_URL, MESSAGE_IMAGE_URL, PAIR_URL
+from ..messages import image_type
 from ..runtime import get_runtime
 
 
@@ -58,6 +64,29 @@ class CallImageView(HomeAssistantView):
             content_type=content_type,
             headers={"Cache-Control": "private, no-store"},
         )
+
+
+class MessageImageView(HomeAssistantView):
+    """Serve the picture of a message to the phones it was sent to."""
+
+    url = MESSAGE_IMAGE_URL
+    name = f"api:{DOMAIN}:message_image"
+    requires_auth = True
+
+    async def get(self, request: web.Request, message_id: str) -> web.Response:
+        """Return the picture."""
+        data = get_runtime(request.app[KEY_HASS])
+        token = request.get(KEY_HASS_REFRESH_TOKEN_ID)
+        for device in list(data.devices.devices.values()) if data else []:
+            if device.refresh_token_id != token or not data.devices.has_access(device):
+                continue
+            if content := await data.messages.async_image(message_id, device):
+                return web.Response(
+                    body=content,
+                    content_type=image_type(content),
+                    headers={"Cache-Control": "private, max-age=604800"},
+                )
+        raise web.HTTPNotFound
 
 
 PAIR_SCHEMA = vol.Schema(

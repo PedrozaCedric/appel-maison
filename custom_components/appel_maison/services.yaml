@@ -21,3 +21,50 @@ cancel_call:
       example: front_door
       selector:
         text:
+
+send_message:
+  fields:
+    message:
+      required: true
+      example: "Le sel de l'adoucisseur est bientôt vide."
+      selector:
+        text:
+          multiline: true
+    title:
+      example: "Adoucisseur"
+      selector:
+        text:
+    recipients:
+      example: "person.cedric"
+      selector:
+        entity:
+          multiple: true
+          filter:
+            domain: person
+    camera:
+      selector:
+        entity:
+          filter:
+            - domain: camera
+            - domain: image
+    image:
+      example: "/config/Snapshot_cam_ouest/sonnette.png"
+      selector:
+        text:
+    importance:
+      default: normal
+      selector:
+        select:
+          translation_key: importance
+          options:
+            - low
+            - normal
+            - high
+    buttons:
+      example: '[{"label": "Ouvrir", "action": "lock.unlock", "target": {"entity_id": "lock.entree"}}]'
+      selector:
+        object:
+    tag:
+      example: "sel"
+      selector:
+        text:

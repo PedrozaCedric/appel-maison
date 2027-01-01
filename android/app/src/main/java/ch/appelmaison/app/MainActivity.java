@@ -29,7 +29,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Association, état de la connexion, autorisations, sonnerie. */
-public final class MainActivity extends Activity implements Link.StateListener, Calls.Listener {
+public final class MainActivity extends Activity implements Link.StateListener, Calls.Listener, Messages.Listener {
     private static final int SCAN = 1;
     /** Suivi du rang dans PRIORITIES. */
     private static final int RINGTONE = 10;
@@ -79,6 +79,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         super.onStart();
         Link.get(this).addListener(this);
         Calls.addListener(this);
+        Messages.addListener(this);
         Power.screen(this, true);
         if (new Prefs(this).paired()) Api.startLink(this);
     }
@@ -94,8 +95,14 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         endPreview.run();
         Link.get(this).removeListener(this);
         Calls.removeListener(this);
+        Messages.removeListener(this);
         Power.screen(this, false);
         super.onStop();
+    }
+
+    @Override
+    public void onMessagesChanged() {
+        draw();
     }
 
     @Override
@@ -149,6 +156,16 @@ public final class MainActivity extends Activity implements Link.StateListener, 
                         }
                     });
         }
+
+        int unread = Messages.unread();
+        button(
+                unread == 0 ? "Messages" : "Messages (" + unread + (unread == 1 ? " nouveau)" : " nouveaux)"),
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        startActivity(new Intent(MainActivity.this, MessagesActivity.class));
+                    }
+                });
 
         Link link = Link.get(this);
         JSONObject config = J.parse(prefs.config());
@@ -407,6 +424,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
                                 new Prefs(MainActivity.this).unpair();
+                                Messages.forget();
                                 Link.get(MainActivity.this).stop();
                                 stopService(new Intent(MainActivity.this, LinkService.class));
                                 draw();

@@ -18,13 +18,14 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .api.http import CallImageView, PairView
+from .api.http import CallImageView, MessageImageView, PairView
 from .api.websocket_admin import ADMIN_COMMANDS
 from .api.websocket_app import APP_COMMANDS
 from .call_manager import CallManager
 from .const import DOMAIN
 from .devices import DeviceManager
 from .history import CallHistory
+from .messages import MessageManager
 from .pairing import PairingCodes
 from .panel import async_register_frontend, async_register_panel, async_remove_panel
 from .push import PushClient
@@ -42,6 +43,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     for command in (*ADMIN_COMMANDS, *APP_COMMANDS):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(CallImageView())
+    hass.http.register_view(MessageImageView())
     hass.http.register_view(PairView())
     await async_register_frontend(hass)
     return True
@@ -57,6 +59,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
     push = PushClient(hass)
     devices = DeviceManager(hass, store, push)
     calls = CallManager(hass, store, devices, push, history)
+    messages = MessageManager(hass, devices, push)
+    await messages.async_load()
 
     @callback
     def on_trigger(
@@ -73,7 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
     triggers = TriggerManager(hass, on_trigger)
     pairing = PairingCodes(hass, store)
     entry.runtime_data = AppelMaisonData(
-        store, push, devices, calls, triggers, pairing, history
+        store, push, devices, calls, triggers, pairing, history, messages
     )
 
     @callback
@@ -113,6 +117,7 @@ async def async_unload_entry(
     data.push.async_shutdown()
     await data.store.async_flush()
     await data.history.async_flush()
+    await data.messages.async_flush()
     async_remove_panel(hass)
     return True
 
@@ -123,6 +128,9 @@ async def async_remove_entry(
     """Delete the access of the phones and the stored configuration."""
     store = AppelMaisonStore(hass)
     await store.async_load()
-    await DeviceManager(hass, store, PushClient(hass)).async_forget_all()
+    push = PushClient(hass)
+    devices = DeviceManager(hass, store, push)
+    await devices.async_forget_all()
+    await MessageManager(hass, devices, push).async_remove()
     await store.async_remove()
     await CallHistory(hass, store).async_remove()

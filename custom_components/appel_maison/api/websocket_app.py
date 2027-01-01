@@ -446,6 +446,52 @@ async def ws_set_economy(
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/get_messages",
+        vol.Required("device_id"): DEVICE_ID,
+    }
+)
+@websocket_api.async_response
+@device_command
+async def ws_get_messages(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    data: AppelMaisonData,
+    device: Device,
+) -> None:
+    """Return the messages of this phone, newest first."""
+    connection.send_result(msg["id"], {"messages": data.messages.messages_for(device)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/message_action",
+        vol.Required("device_id"): DEVICE_ID,
+        vol.Required("message_id"): vol.All(str, vol.Length(max=64)),
+        vol.Required("index"): vol.All(int, vol.Range(min=0, max=10)),
+    }
+)
+@websocket_api.async_response
+@device_command
+async def ws_message_action(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    data: AppelMaisonData,
+    device: Device,
+) -> None:
+    """Press a button of a message."""
+    try:
+        result = await data.messages.async_action(
+            msg["message_id"], msg["index"], device
+        )
+    except (HomeAssistantError, vol.Invalid) as err:
+        raise CallError(str(err)) from err
+    connection.send_result(msg["id"], result)
+
+
 # Latency tracing --------------------------------------------------------------
 
 _MS = vol.All(vol.Coerce(float), vol.Range(min=0))
@@ -519,6 +565,8 @@ APP_COMMANDS = (
     ws_subscribe_pushes,
     ws_test_backup,
     ws_set_economy,
+    ws_get_messages,
+    ws_message_action,
     ws_time,
     ws_report_timing,
 )

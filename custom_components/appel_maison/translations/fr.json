@@ -14,22 +14,87 @@
       "name": "Lancer un appel",
       "description": "Fait sonner les téléphones destinataires d'un appel configuré.",
       "fields": {
-        "call_id": {"name": "Appel", "description": "Identifiant de l'appel défini dans le panneau Appel Maison."},
-        "variables": {"name": "Variables", "description": "Valeurs disponibles dans les modèles de l'appel."},
-        "overrides": {"name": "Remplacements", "description": "Valeurs qui remplacent celles de l'appel, cette fois seulement (ex. camera_entity)."}
+        "call_id": {
+          "name": "Appel",
+          "description": "Identifiant de l'appel défini dans le panneau Appel Maison."
+        },
+        "variables": {
+          "name": "Variables",
+          "description": "Valeurs disponibles dans les modèles de l'appel."
+        },
+        "overrides": {
+          "name": "Remplacements",
+          "description": "Valeurs qui remplacent celles de l'appel, cette fois seulement (ex. camera_entity)."
+        }
       }
     },
     "cancel_call": {
       "name": "Annuler un appel",
       "description": "Arrête sur tous les téléphones les appels en cours.",
       "fields": {
-        "call_id": {"name": "Appel", "description": "Identifiant de l'appel défini dans le panneau Appel Maison."}
+        "call_id": {
+          "name": "Appel",
+          "description": "Identifiant de l'appel défini dans le panneau Appel Maison."
+        }
+      }
+    },
+    "send_message": {
+      "name": "Envoyer un message",
+      "description": "Envoie un message qui reste lisible dans l'app, sans faire sonner le téléphone.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "Texte du message."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Titre du message."
+        },
+        "recipients": {
+          "name": "Destinataires",
+          "description": "Personnes qui le reçoivent. Vide : tous les téléphones."
+        },
+        "camera": {
+          "name": "Caméra",
+          "description": "Prend une photo avec cette caméra, ou utilise cette entité image."
+        },
+        "image": {
+          "name": "Fichier image",
+          "description": "Chemin d'une photo existante, à la place d'une caméra."
+        },
+        "importance": {
+          "name": "Importance",
+          "description": "Discret : sans son. Important : s'affiche en haut de l'écran."
+        },
+        "buttons": {
+          "name": "Boutons",
+          "description": "3 au maximum : label, avec une action (target, data) ou une url."
+        },
+        "tag": {
+          "name": "Étiquette",
+          "description": "Un nouveau message avec la même étiquette remplace le précédent."
+        }
       }
     }
   },
   "exceptions": {
-    "not_loaded": {"message": "Appel Maison n'est pas chargé."},
-    "unknown_call": {"message": "Appel inconnu : {call_id}."},
-    "call_disabled": {"message": "L'appel {call_id} est désactivé."}
+    "not_loaded": {
+      "message": "Appel Maison n'est pas chargé."
+    },
+    "unknown_call": {
+      "message": "Appel inconnu : {call_id}."
+    },
+    "call_disabled": {
+      "message": "L'appel {call_id} est désactivé."
+    }
+  },
+  "selector": {
+    "importance": {
+      "options": {
+        "low": "Discret",
+        "normal": "Normal",
+        "high": "Important"
+      }
+    }
   }
 }

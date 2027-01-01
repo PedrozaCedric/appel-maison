@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** Association et réglages, dans l'espace privé de l'app (jamais sauvegardés). */
 final class Prefs {
-    static final String VERSION = "1.3.0";
+    static final String VERSION = "1.4.0";
 
     private final SharedPreferences prefs;
 
@@ -92,6 +92,28 @@ final class Prefs {
 
     void economy(boolean on) {
         prefs.edit().putBoolean("economy", on).apply();
+    }
+
+    /** Heure du dernier message lu (ms, horloge de Home Assistant). */
+    long messagesRead() {
+        return prefs.getLong("messages_read", 0);
+    }
+
+    void messagesRead(long at) {
+        if (at > messagesRead()) prefs.edit().putLong("messages_read", at).apply();
+    }
+
+    /** Les messages jusqu'à cette heure ont été effacés ici. */
+    long messagesCleared() {
+        return prefs.getLong("messages_cleared", 0);
+    }
+
+    void messagesCleared(long at) {
+        prefs.edit().putLong("messages_cleared", at).apply();
+    }
+
+    void forgetMessages() {
+        prefs.edit().remove("messages_read").remove("messages_cleared").apply();
     }
 
     boolean askedNotifications() {
