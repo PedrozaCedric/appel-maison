@@ -15,8 +15,11 @@ public final class PushReceiver extends BroadcastReceiver {
         if (!prefs.paired() || device == null || !device.equals(prefs.deviceId())) return;
         if (kind == null || payload == null) return;
         if (!Calls.push(context, kind, payload)) return;
-        // Le message prouve que la connexion directe manque peut-être.
-        Api.startLink(context);
-        Link.get(context).ensure();
+        if (kind.equals("incoming_call") || !prefs.economy()) {
+            // Le message prouve que la connexion directe manque peut-être.
+            Api.startLink(context);
+            Link.get(context).ensure();
+        }
+        Power.update(context);
     }
 }

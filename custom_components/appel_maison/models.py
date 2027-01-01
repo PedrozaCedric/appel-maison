@@ -86,6 +86,9 @@ class Device:
     refresh_token_id: str
     # Backup channel: "auto", "none" or a notify.mobile_app_* action.
     notify_service: str = NOTIFY_AUTO
+    # Battery saving: the app only connects during calls, the backup channel
+    # wakes it up.
+    economy: bool = False
     # Manufacturer, model and screen metrics reported by the app, used by the
     # designer to preview the phone (see app-protocol.md).
     hardware: dict[str, Any] | None = None

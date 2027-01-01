@@ -87,6 +87,7 @@ public final class LinkService extends Service implements Link.StateListener {
         }
         Link.get(this).ensure();
         Api.scheduleWatchdog(this);
+        Power.update(this);
         return START_STICKY;
     }
 
@@ -117,6 +118,8 @@ public final class LinkService extends Service implements Link.StateListener {
                 return "Connexion…";
             case Link.REFUSED:
                 return "Accès refusé : associer à nouveau ce téléphone";
+            case Link.IDLE:
+                return "Économie de batterie : au repos, prêt à sonner";
             case Link.UNPAIRED:
                 return "Non associé";
             default:

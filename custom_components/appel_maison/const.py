@@ -23,6 +23,8 @@ ANDROID_PUSH_ACTION: Final = "ch.appelmaison.PUSH"
 # Backup channel of a phone: found from its model, or none.
 NOTIFY_AUTO: Final = "auto"
 NOTIFY_NONE: Final = "none"
+# Checks that the official app really wakes this one up (backup channel only).
+PUSH_BACKUP_TEST: Final = "backup_test"
 
 # Frontend panel.
 PANEL_URL_PATH: Final = "appel-maison"

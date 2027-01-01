@@ -147,7 +147,7 @@ export class CbDevicesView extends LitElement {
                           >`
                         : nothing}
                       ${device.has_access
-                        ? html`<span class="badge ${device.connected ? "on" : "warn"}">${device.connected ? "connecté" : "déconnecté"}</span>
+                        ? html`<span class="badge ${device.connected || (device.economy && device.backup) ? "on" : "warn"}">${device.connected ? "connecté" : device.economy ? "économie" : "déconnecté"}</span>
                             <span class="badge ${device.backup ? "on" : ""}" title=${device.backup ? `notify.${device.backup}` : "Pas de canal de secours : Modifier pour le choisir"}
                               >${device.backup ? "secours prêt" : "sans secours"}</span
                             >`

@@ -243,6 +243,8 @@ export interface Device {
   hardware: Hardware | null;
   /** The app has an open connection now (direct channel). */
   connected: boolean;
+  /** Battery saving: not connected between calls, on purpose. */
+  economy: boolean;
   /** Backup channel: "auto", "none" or a notify.mobile_app_* action. */
   notify_service: string;
   /** Action used by the backup channel now, without "notify."; null: none. */

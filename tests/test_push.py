@@ -145,3 +145,36 @@ async def test_failing_backup_does_not_stop_the_call(
     await phone.data.calls.async_start(phone.definition)
     assert (await _message(phone))[0] == "incoming_call"
     assert phone.data.push.last_push[DEVICE]["channels"] == ["direct"]
+
+
+async def test_battery_saving(hass: HomeAssistant, phone) -> None:
+    """The backup is tested alone; the saving mode survives a registration."""
+    sent: list[ServiceCall] = []
+
+    async def notify(call: ServiceCall) -> None:
+        sent.append(call)
+
+    async def command(kind: str, **data) -> dict:
+        await phone.send_json_auto_id(
+            {"type": f"{DOMAIN}/{kind}", "device_id": DEVICE, **data}
+        )
+        return await phone.receive_json()
+
+    assert (await command("test_backup"))["result"] == {"sent": False}
+    hass.services.async_register("notify", "mobile_app_x", notify)
+    phone.data.devices.async_update(DEVICE, "P", "notify.mobile_app_x")
+    await _subscribe(phone)
+    # The next message is the answer: nothing came on the direct channel.
+    assert (await command("test_backup"))["result"] == {"sent": True}
+    assert "kind:backup_test:" in sent[0].data["data"]["intent_extras"]
+
+    assert (await command("set_economy", economy=True))["success"]
+    await command(
+        "register_device",
+        name="Téléphone",
+        platform="android",
+        app_version="1",
+        encryption_key=phone.key,
+        hardware=HARDWARE,
+    )
+    assert phone.data.devices.devices[DEVICE].economy is True

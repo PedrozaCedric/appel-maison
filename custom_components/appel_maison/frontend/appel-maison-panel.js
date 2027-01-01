@@ -5485,7 +5485,7 @@ var mr = class extends E {
                             title="Son jeton ou son utilisateur a été supprimé dans Home Assistant : ce téléphone ne sonne pas. Le supprimer puis l'associer à nouveau."
                             >accès supprimé</span
                           >` : C}
-                      ${e.has_access ? x`<span class="badge ${e.connected ? "on" : "warn"}">${e.connected ? "connecté" : "déconnecté"}</span>
+                      ${e.has_access ? x`<span class="badge ${e.connected || e.economy && e.backup ? "on" : "warn"}">${e.connected ? "connecté" : e.economy ? "économie" : "déconnecté"}</span>
                             <span class="badge ${e.backup ? "on" : ""}" title=${e.backup ? `notify.${e.backup}` : "Pas de canal de secours : Modifier pour le choisir"}
                               >${e.backup ? "secours prêt" : "sans secours"}</span
                             >` : C}

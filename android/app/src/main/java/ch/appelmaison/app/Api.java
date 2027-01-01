@@ -20,7 +20,8 @@ final class Api {
     static final String CHANNEL_CALL = "call";
     static final String CHANNEL_LINK = "link";
     static final String CHANNEL_MISSED = "missed";
-    static final int WATCHDOG_MS = 10 * 60 * 1000;
+    static final int WATCHDOG_MS = 30 * 60 * 1000;
+    private static final int DAY_MS = 24 * 60 * 60 * 1000;
 
     private Api() {}
 
@@ -102,8 +103,13 @@ final class Api {
                         1,
                         new Intent(context, SystemReceiver.class).setAction(SystemReceiver.WATCHDOG),
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        ((AlarmManager) context.getSystemService(Context.ALARM_SERVICE))
-                .setAndAllowWhileIdle(
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (new Prefs(context).economy()) {
+            // Essai quotidien du réveil ; attend que le téléphone soit éveillé.
+            alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + DAY_MS, intent);
+            return;
+        }
+        alarms.setAndAllowWhileIdle(
                         AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + WATCHDOG_MS, intent);
     }
 }

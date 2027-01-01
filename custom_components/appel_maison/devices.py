@@ -97,6 +97,7 @@ class DeviceManager:
             refresh_token_id=refresh_token_id,
             # Chosen in the panel.
             notify_service=previous.notify_service if previous else NOTIFY_AUTO,
+            economy=previous.economy if previous else False,
             hardware=hardware,
             registered_at=previous.registered_at if previous else now,
             last_seen=now,
@@ -116,6 +117,12 @@ class DeviceManager:
     def async_touch(self, device: Device) -> None:
         """Record that a device has just been seen."""
         device.last_seen = dt_util.utcnow().isoformat()
+        self._store.async_touch_device(device)
+
+    @callback
+    def async_set_economy(self, device: Device, economy: bool) -> None:
+        """Record whether the phone only connects during calls."""
+        device.economy = economy
         self._store.async_touch_device(device)
 
     @callback

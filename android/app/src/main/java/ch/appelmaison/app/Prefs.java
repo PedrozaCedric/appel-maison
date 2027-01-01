@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** Association et réglages, dans l'espace privé de l'app (jamais sauvegardés). */
 final class Prefs {
-    static final String VERSION = "1.2.1";
+    static final String VERSION = "1.3.0";
 
     private final SharedPreferences prefs;
 
@@ -43,6 +43,7 @@ final class Prefs {
                 .putString("device_id", same ? deviceId() : Crypto.newId())
                 .putString("key", Crypto.newKey())
                 .remove("config")
+                .remove("economy")
                 .apply();
     }
 
@@ -51,7 +52,7 @@ final class Prefs {
     }
 
     void unpair() {
-        prefs.edit().remove("url").remove("token").remove("key").remove("config").apply();
+        prefs.edit().remove("url").remove("token").remove("key").remove("config").remove("economy").apply();
     }
 
     /** Dernière configuration reçue : l'écran s'affiche sans attendre le réseau. */
@@ -82,6 +83,15 @@ final class Prefs {
 
     void vibrateOnly(String priority, boolean value) {
         prefs.edit().putBoolean("vibrate_only_" + priority, value).apply();
+    }
+
+    /** Connexion directe coupée au repos (voir Power). */
+    boolean economy() {
+        return prefs.getBoolean("economy", false);
+    }
+
+    void economy(boolean on) {
+        prefs.edit().putBoolean("economy", on).apply();
     }
 
     boolean askedNotifications() {

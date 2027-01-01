@@ -404,6 +404,48 @@ async def ws_subscribe_pushes(
     await data.calls.async_catch_up(device)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/test_backup",
+        vol.Required("device_id"): DEVICE_ID,
+    }
+)
+@websocket_api.async_response
+@device_command
+async def ws_test_backup(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    data: AppelMaisonData,
+    device: Device,
+) -> None:
+    """Wake the phone up through the official app, before saving battery."""
+    connection.send_result(
+        msg["id"], {"sent": await data.push.async_test_backup(device)}
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_economy",
+        vol.Required("device_id"): DEVICE_ID,
+        vol.Required("economy"): bool,
+    }
+)
+@websocket_api.async_response
+@device_command
+async def ws_set_economy(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    data: AppelMaisonData,
+    device: Device,
+) -> None:
+    """Record that the phone only connects during calls (shown in the panel)."""
+    data.devices.async_set_economy(device, msg["economy"])
+    connection.send_result(msg["id"])
+
+
 # Latency tracing --------------------------------------------------------------
 
 _MS = vol.All(vol.Coerce(float), vol.Range(min=0))
@@ -475,6 +517,8 @@ APP_COMMANDS = (
     ws_run_action,
     ws_subscribe_call,
     ws_subscribe_pushes,
+    ws_test_backup,
+    ws_set_economy,
     ws_time,
     ws_report_timing,
 )

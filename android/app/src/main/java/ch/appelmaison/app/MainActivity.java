@@ -37,6 +37,8 @@ public final class MainActivity extends Activity implements Link.StateListener, 
 
     private LinearLayout page;
     private boolean pairing;
+    /** Essai du réveil en cours. */
+    private boolean testing;
     /** Sonnerie à l'essai. */
     private Ringer sample;
     private final Runnable endPreview =
@@ -77,6 +79,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         super.onStart();
         Link.get(this).addListener(this);
         Calls.addListener(this);
+        Power.screen(this, true);
         if (new Prefs(this).paired()) Api.startLink(this);
     }
 
@@ -91,6 +94,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         endPreview.run();
         Link.get(this).removeListener(this);
         Calls.removeListener(this);
+        Power.screen(this, false);
         super.onStop();
     }
 
@@ -163,6 +167,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
         }
 
         permissions();
+        battery(prefs);
 
         heading("Appels reçus par ce téléphone");
         JSONArray definitions = config == null ? null : config.optJSONArray("definitions");
@@ -189,6 +194,52 @@ public final class MainActivity extends Activity implements Link.StateListener, 
                     @Override
                     public void run() {
                         confirmUnpair();
+                    }
+                });
+    }
+
+    private void battery(final Prefs prefs) {
+        heading("Batterie");
+        final boolean economy = prefs.economy();
+        text(
+                economy
+                        ? "Économie activée : au repos, aucune connexion. L'app officielle Home Assistant réveille"
+                                + " Appel Maison à chaque appel. Ce réveil est vérifié une fois par jour."
+                        : "Connexion permanente : la sonnerie la plus rapide, mais la plus gourmande.");
+        button(
+                testing ? "Essai en cours… (30 s au plus)" : economy ? "Revenir à la connexion permanente" : "Activer l'économie de batterie",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        if (testing) return;
+                        if (economy) {
+                            Power.economy(getApplicationContext(), false);
+                            draw();
+                        } else {
+                            tryEconomy();
+                        }
+                    }
+                });
+    }
+
+    private void tryEconomy() {
+        testing = true;
+        draw();
+        final android.content.Context app = getApplicationContext();
+        Power.test(
+                this,
+                new Power.Result() {
+                    @Override
+                    public void done(String problem) {
+                        testing = false;
+                        if (problem == null) Power.economy(app, true);
+                        if (isDestroyed()) return;
+                        message(
+                                problem == null
+                                        ? "Le réveil fonctionne : l'économie est activée. Fais quand même un appel de test"
+                                                + " après une heure, téléphone verrouillé."
+                                        : "L'économie n'est pas activée.\n" + problem);
+                        draw();
                     }
                 });
     }
@@ -338,6 +389,7 @@ public final class MainActivity extends Activity implements Link.StateListener, 
             new Prefs(this).pair(target.url, token);
             Api.startLink(this);
             Link.get(this).ensure();
+            Power.report(this);
             if (!Api.notificationsEnabled(this)) notificationSettings().run();
         }
         if (isDestroyed()) return;

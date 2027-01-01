@@ -43,6 +43,11 @@ Aucun serveur tiers propre au projet, aucun compte Google à créer :
   même téléphone, elle réveille Appel Maison. Trouvé tout seul d'après le modèle ;
   sinon, le choisir avec le crayon dans l'onglet Téléphones.
 
+**Batterie** : dans l'app, « Activer l'économie de batterie » coupe la connexion
+directe au repos ; l'app officielle réveille alors Appel Maison à chaque appel.
+L'app essaie ce réveil avant d'activer l'économie, puis une fois par jour : s'il
+échoue, la connexion permanente revient et une notification prévient.
+
 Les messages sont chiffrés (AES-256-GCM) avec une clé propre à chaque téléphone.
 Hors de la maison, il faut une adresse externe (Home Assistant Cloud, par exemple).
 

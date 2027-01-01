@@ -101,7 +101,9 @@ final class Calls {
                             public void onLinkState() {
                                 boolean now = Link.get(app).state() == Link.ONLINE;
                                 // Connexion rétablie pendant un appel : tout relire.
-                                if (now && !online) for (Call call : new ArrayList<>(CALLS)) load(call);
+                                if (now && !online) {
+                                    for (Call call : new ArrayList<>(CALLS)) load(call);
+                                }
                                 online = now;
                             }
                         });
@@ -159,6 +161,7 @@ final class Calls {
                     public void run() {
                         if (kind.equals("incoming_call")) incoming(payload, received);
                         else if (kind.equals("call_cancelled")) cancelled(payload);
+                        else if (kind.equals("backup_test")) Power.tested(app);
                     }
                 });
         return true;
@@ -404,6 +407,7 @@ final class Calls {
             if (fresh) show(front);
         }
         changed();
+        Power.update(app);
     }
 
     /** Ouvre l'écran directement si Android le permet ; sinon la notification le fait. */

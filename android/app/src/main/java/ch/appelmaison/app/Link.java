@@ -26,6 +26,8 @@ final class Link {
     static final int OFFLINE = 3;
     /** Jeton refusé : il faut associer le téléphone à nouveau. */
     static final int REFUSED = 4;
+    /** Coupée exprès, pour économiser la batterie. */
+    static final int IDLE = 5;
 
     interface StateListener {
         void onLinkState();
@@ -35,7 +37,7 @@ final class Link {
         void cancel();
     }
 
-    private static final int[] BACKOFF_S = {1, 2, 5, 10, 20, 40, 60};
+    private static final int[] BACKOFF_S = {1, 2, 5, 15, 30, 60, 120, 300, 600};
     /** Home Assistant se manifeste au moins toutes les 55 s. */
     private static final int SILENCE_MS = 150000;
     private static final int QUEUE_MS = 20000;
@@ -50,6 +52,9 @@ final class Link {
     private final List<Runnable> waiting = new ArrayList<>();
     private final Object sleep = new Object();
     private final PowerManager.WakeLock wakeLock;
+    /** Pendant une tentative de connexion seulement. */
+    private final PowerManager.WakeLock connecting;
+    private long awakeUntil;
 
     // Fil principal seulement.
     private Thread worker;
@@ -73,6 +78,10 @@ final class Link {
                 ((PowerManager) context.getSystemService(Context.POWER_SERVICE))
                         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AppelMaison:message");
         wakeLock.setReferenceCounted(false);
+        connecting =
+                ((PowerManager) context.getSystemService(Context.POWER_SERVICE))
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AppelMaison:connect");
+        connecting.setReferenceCounted(false);
     }
 
     int state() {
@@ -92,7 +101,11 @@ final class Link {
     }
 
     /** Garde le téléphone éveillé le temps de traiter un message. */
-    void stayAwake(int ms) {
+    synchronized void stayAwake(int ms) {
+        // Une demande courte ne doit pas raccourcir une plus longue.
+        long until = SystemClock.elapsedRealtime() + ms;
+        if (until <= awakeUntil) return;
+        awakeUntil = until;
         wakeLock.acquire(ms);
     }
 
@@ -116,6 +129,7 @@ final class Link {
                         }
                     };
             worker.start();
+            setState(CONNECTING, "");
         } else {
             kick();
         }
@@ -135,6 +149,15 @@ final class Link {
     }
 
     void stop() {
+        halt(UNPAIRED);
+    }
+
+    /** Coupe au repos ; ensure() ou une commande rouvre la connexion. */
+    void pause() {
+        if (state != REFUSED) halt(IDLE);
+    }
+
+    private void halt(int end) {
         running = false;
         HaSession current = session;
         if (current != null) close(current);
@@ -142,7 +165,7 @@ final class Link {
         final Thread old = worker;
         worker = null;
         if (old != null) old.interrupt();
-        setState(UNPAIRED, "");
+        setState(end, "");
     }
 
     /** Fermer une connexion chiffrée écrit sur le réseau. */
@@ -176,14 +199,17 @@ final class Link {
                         @Override
                         protected void onFrame() {
                             lastFrame = SystemClock.elapsedRealtime();
-                            stayAwake(5000);
+                            // Surtout des pings, toutes les 55 s : juste le temps de répondre.
+                            stayAwake(500);
                         }
                     };
             session = current;
             try {
-                stayAwake(20000);
+                connecting.acquire(20000);
                 current.open();
                 register(self, current, prefs, online, true);
+                stayAwake(3000);
+                connecting.release();
                 current.readLoop();
                 error = "Connexion fermée";
             } catch (HaSession.AuthException err) {
@@ -194,6 +220,7 @@ final class Link {
                 error = err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage();
             } finally {
                 current.close();
+                if (connecting.isHeld()) connecting.release();
                 if (session == current) session = null;
             }
             if (!running || self.isInterrupted() || refused) {
@@ -231,6 +258,7 @@ final class Link {
                     public void ok(Object result) {
                         online[0] = true;
                         lastFrame = SystemClock.elapsedRealtime();
+                        stayAwake(3000);
                         post(owner, ONLINE, "");
                         loadConfig(target, prefs);
                     }

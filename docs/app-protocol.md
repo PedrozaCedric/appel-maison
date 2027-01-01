@@ -97,6 +97,9 @@ Two channels carry the same messages (see `push.py`); the app ignores duplicates
   the open WebSocket; each event is `{kind, payload}`. Calls already ringing are
   sent again on subscription. `{kind: "channel_closed"}` (no payload) means the
   integration was unloaded: reconnect.
+- `test_backup` `{device_id}` sends `kind: "backup_test"` through the backup only, and
+  returns `{sent}`. `set_economy` `{device_id, economy}` records that the phone only
+  connects during calls.
 - **Backup**: the official Home Assistant app of the phone receives
   `command_broadcast_intent` and broadcasts `ch.appelmaison.PUSH` to
   `app.appelmaison` with the extras `device`, `kind` and `payload`.

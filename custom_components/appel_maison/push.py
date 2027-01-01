@@ -30,6 +30,7 @@ from .const import (
     ANDROID_PUSH_ACTION,
     NOTIFY_AUTO,
     NOTIFY_NONE,
+    PUSH_BACKUP_TEST,
     PUSH_CONFIG_UPDATED,
 )
 from .models import Device
@@ -156,6 +157,11 @@ class PushClient:
             "channels": used,
         }
         return bool(used)
+
+    async def async_test_backup(self, device: Device) -> bool:
+        """Send a message through the backup channel only."""
+        blob = encrypt_payload(device.encryption_key, PUSH_BACKUP_TEST, {})
+        return await self._send_backup(device, PUSH_BACKUP_TEST, blob)
 
     @callback
     def _send_direct(self, device: Device, kind: str, blob: str) -> bool:

@@ -19,7 +19,11 @@ public final class SystemReceiver extends BroadcastReceiver {
         if (!new Prefs(context).paired()) return;
         Api.scheduleWatchdog(context);
         Link link = Link.get(context);
-        link.stayAwake(15000);
+        if (new Prefs(context).economy()) {
+            Power.dailyCheck(context.getApplicationContext());
+            return;
+        }
+        link.stayAwake(2000);
         Api.startLink(context);
         link.check();
     }
