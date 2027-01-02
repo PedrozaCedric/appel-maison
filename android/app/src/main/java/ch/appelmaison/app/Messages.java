@@ -95,13 +95,6 @@ final class Messages {
         return messages;
     }
 
-    static int unread() {
-        long read = new Prefs(app).messagesRead();
-        int count = 0;
-        for (JSONObject message : all()) if (message.optLong("at") > read) count++;
-        return count;
-    }
-
     private static void save() {
         JSONArray out = new JSONArray();
         for (JSONObject message : messages) out.put(message);
@@ -335,7 +328,7 @@ final class Messages {
         return PendingIntent.getActivity(
                 app,
                 (id + button).hashCode(),
-                new Intent(app, MessagesActivity.class).putExtra("message", id).putExtra("button", button),
+                new Intent(app, MainActivity.class).putExtra("message", id).putExtra("button", button),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

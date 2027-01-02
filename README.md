@@ -85,6 +85,8 @@ data:
       url: https://example.com
 ```
 
+- L'app s'ouvre sur les messages. En haut : une pastille (verte connecté, rouge
+  non connecté) et la roue crantée des réglages.
 - Un téléphone éteint reçoit ses messages à son retour.
 - Toucher une photo l'agrandit ; « Enregistrer dans la galerie » la copie dans
   l'album Appel Maison (Android 10 ou plus récent).

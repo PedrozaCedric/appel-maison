@@ -135,7 +135,7 @@ public final class LinkService extends Service implements Link.StateListener {
                 .setShowWhen(false)
                 .setContentIntent(
                         PendingIntent.getActivity(
-                                this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                                this, 0, new Intent(this, SettingsActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .build();
     }
 }

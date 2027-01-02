@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** Association et réglages, dans l'espace privé de l'app (jamais sauvegardés). */
 final class Prefs {
-    static final String VERSION = "1.4.1";
+    static final String VERSION = "1.5.0";
 
     private final SharedPreferences prefs;
 

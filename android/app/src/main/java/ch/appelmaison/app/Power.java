@@ -160,7 +160,7 @@ final class Power {
     private static void warn(Context context, String problem) {
         PendingIntent open =
                 PendingIntent.getActivity(
-                        context, 14, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                        context, 14, new Intent(context, SettingsActivity.class), PendingIntent.FLAG_IMMUTABLE);
         ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE))
                 .notify(
                         4,

@@ -2,152 +2,214 @@ package ch.appelmaison.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
-import android.media.Ringtone;
-import android.media.RingtoneManager;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
+import android.text.format.DateUtils;
+import android.util.LruCache;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.io.IOException;
-import java.util.Arrays;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Association, état de la connexion, autorisations, sonnerie. */
-public final class MainActivity extends Activity implements Link.StateListener, Calls.Listener, Messages.Listener {
-    private static final int SCAN = 1;
-    /** Suivi du rang dans PRIORITIES. */
-    private static final int RINGTONE = 10;
-    private static final String[] PRIORITIES = {"critical", "high", "normal"};
+/** Accueil : les messages de la maison, l'état de la connexion et l'accès aux réglages. */
+public final class MainActivity extends Activity implements Messages.Listener, Link.StateListener, Calls.Listener {
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    /** Même limite que Home Assistant : ensuite, les boutons n'agissent plus. */
+    private static final long BUTTONS_MS = 24 * 60 * 60 * 1000L;
 
-    private LinearLayout page;
-    private boolean pairing;
-    /** Essai du réveil en cours. */
-    private boolean testing;
-    /** Sonnerie à l'essai. */
-    private Ringer sample;
-    private final Runnable endPreview =
-            new Runnable() {
+    /** Photos déjà chargées, 24 Mo au plus. */
+    private static final LruCache<String, Bitmap> PICTURES =
+            new LruCache<String, Bitmap>(24 * 1024 * 1024) {
                 @Override
-                public void run() {
-                    page.removeCallbacks(this);
-                    if (sample != null) sample.stop();
-                    sample = null;
+                protected int sizeOf(String path, Bitmap picture) {
+                    return picture.getByteCount();
                 }
             };
+
+    private LinearLayout page;
+    private ImageView dot;
+    private boolean busy;
+    /** Limite des messages signalés comme nouveaux sur cet écran. */
+    private long readBefore;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setFitsSystemWindows(true);
+        root.addView(header(), new LinearLayout.LayoutParams(MATCH, WRAP));
         ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(24), dp(20), dp(24));
+        page.setPadding(dp(16), dp(4), dp(16), dp(24));
         scroll.addView(page);
-        setContentView(scroll);
-        if (saved == null) opened(getIntent());
+        root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        setContentView(root);
+        // Écran recréé (rotation) : ne pas appuyer une seconde fois sur le bouton.
+        if (saved != null) return;
+        press(getIntent());
+        // Première ouverture : commencer par l'association.
+        if (!new Prefs(this).paired()) settings();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        opened(intent);
+        setIntent(intent);
+        press(intent);
     }
 
-    private void opened(Intent intent) {
-        if (Intent.ACTION_VIEW.equals(intent.getAction())) ask(intent.getDataString());
+    /** Bouton touché dans la notification. */
+    private void press(Intent intent) {
+        int button = intent.getIntExtra("button", -1);
+        JSONObject message = Messages.find(intent.getStringExtra("message"));
+        // Rouvert depuis les apps récentes : Android rend l'ancien Intent.
+        boolean replayed = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (button >= 0 && message != null && !replayed) press(message, button);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
+        readBefore = new Prefs(this).messagesRead();
+        Messages.addListener(this);
         Link.get(this).addListener(this);
         Calls.addListener(this);
-        Messages.addListener(this);
         Power.screen(this, true);
         if (new Prefs(this).paired()) Api.startLink(this);
+        if (Link.get(this).state() == Link.ONLINE) Messages.sync();
+        Messages.visible(true);
     }
 
+    /** Aussi au retour des réglages d'Android, où une autorisation a pu changer. */
     @Override
     protected void onResume() {
         super.onResume();
+        drawState();
         draw();
     }
 
     @Override
     protected void onStop() {
-        endPreview.run();
+        Messages.visible(false);
+        Messages.removeListener(this);
         Link.get(this).removeListener(this);
         Calls.removeListener(this);
-        Messages.removeListener(this);
         Power.screen(this, false);
         super.onStop();
     }
 
     @Override
     public void onMessagesChanged() {
+        Messages.markRead();
         draw();
     }
 
     @Override
     public void onLinkState() {
-        draw();
+        drawState();
     }
 
     @Override
     public void onCallsChanged() {
-        if (Calls.front() != null) endPreview.run();
         draw();
     }
 
-    // Écran ----------------------------------------------------------------
+    // En-tête --------------------------------------------------------------
+
+    private View header() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(16), dp(12), dp(4), dp(4));
+        TextView title = text("Messages", 28, 0xFF0D47A1);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        dot = new ImageView(this);
+        dot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        dot.setPadding(dp(17), dp(17), dp(17), dp(17));
+        dot.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        // Toucher la pastille dit ce qu'elle signifie, et réessaie.
+                        Link link = Link.get(MainActivity.this);
+                        Calls.toast(LinkService.describe(MainActivity.this));
+                        if (link.state() == Link.OFFLINE) link.ensure();
+                    }
+                });
+        bar.addView(dot, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+        TextView gear = text("", 26, 0xFF5F6368);
+        gear.setTypeface(Mdi.font(this));
+        gear.setText(Mdi.glyph(this, "mdi:cog"));
+        gear.setGravity(Gravity.CENTER);
+        gear.setContentDescription("Réglages");
+        gear.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        settings();
+                    }
+                });
+        bar.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return bar;
+    }
+
+    /** Verte : connecté. Rouge : non. Orange, un instant : connexion en cours. */
+    private void drawState() {
+        int state = Link.get(this).state();
+        boolean fine = state == Link.ONLINE || state == Link.IDLE;
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setSize(dp(14), dp(14));
+        shape.setColor(fine ? 0xFF2E7D32 : state == Link.CONNECTING ? 0xFFF9A825 : 0xFFD32F2F);
+        dot.setImageDrawable(shape);
+        dot.setContentDescription(LinkService.describe(this));
+    }
+
+    private void settings() {
+        startActivity(new Intent(this, SettingsActivity.class));
+    }
+
+    /** Bouton en tête de liste : un appel en cours, ou un réglage à terminer. */
+    private void shortcut(String label, final Runnable action) {
+        Button view = button(label);
+        view.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View clicked) {
+                        action.run();
+                    }
+                });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(8);
+        page.addView(view, params);
+    }
+
+    // Liste ----------------------------------------------------------------
 
     private void draw() {
         page.removeAllViews();
-        title("Appel Maison");
-        final Prefs prefs = new Prefs(this);
-        if (!prefs.paired()) {
-            text(
-                    "Dans Home Assistant, ouvre le panneau « Appel Maison », onglet Téléphones, puis « Associer un"
-                            + " téléphone ».");
-            button(
-                    pairing ? "Association en cours…" : "Scanner le QR code",
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!pairing) startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), SCAN);
-                        }
-                    });
-            button(
-                    "Coller le lien",
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            paste();
-                        }
-                    });
-            return;
-        }
-
         final Calls.Call call = Calls.front();
         if (call != null) {
-            button(
+            shortcut(
                     "Revenir à l'appel : " + call.name,
                     new Runnable() {
                         @Override
@@ -156,430 +218,254 @@ public final class MainActivity extends Activity implements Link.StateListener, 
                         }
                     });
         }
-
-        int unread = Messages.unread();
-        button(
-                unread == 0 ? "Messages" : "Messages (" + unread + (unread == 1 ? " nouveau)" : " nouveaux)"),
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        startActivity(new Intent(MainActivity.this, MessagesActivity.class));
-                    }
-                });
-
-        Link link = Link.get(this);
-        JSONObject config = J.parse(prefs.config());
-        heading("Connexion");
-        text(LinkService.describe(this) + (link.detail().isEmpty() ? "" : "\n" + link.detail()));
-        text(J.str(config, "home_name", "Maison") + " · " + prefs.url());
-        if (link.state() == Link.OFFLINE) {
-            button(
-                    "Réessayer",
+        boolean paired = new Prefs(this).paired();
+        if (!paired || SettingsActivity.incomplete(this)) {
+            shortcut(
+                    paired ? "⚠ Une autorisation manque : un appel pourrait ne pas s'afficher" : "Associer ce téléphone",
                     new Runnable() {
                         @Override
                         public void run() {
-                            Link.get(MainActivity.this).ensure();
+                            settings();
                         }
                     });
         }
-
-        permissions();
-        battery(prefs);
-
-        heading("Appels reçus par ce téléphone");
-        JSONArray definitions = config == null ? null : config.optJSONArray("definitions");
-        if (definitions == null || definitions.length() == 0) {
-            text("Aucun pour l'instant : les créer dans le panneau Appel Maison.");
-        } else {
-            StringBuilder names = new StringBuilder();
-            for (int i = 0; i < definitions.length(); i++) {
-                names.append(i == 0 ? "• " : "\n• ").append(J.str(definitions.optJSONObject(i), "name", "?"));
-            }
-            text(names.toString());
-        }
-
-        heading("Sonneries");
-        ringtone(prefs, "critical", "Critique", "Volume du réveil, même en silencieux.");
-        ringtone(prefs, "high", "Urgente", "Suit le mode du téléphone.");
-        ringtone(prefs, "normal", "Normale", "Suit le mode du téléphone.");
-
-        heading("Ce téléphone");
-        text("Version " + Prefs.VERSION);
-        button(
-                "Dissocier",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        confirmUnpair();
-                    }
-                });
-    }
-
-    private void battery(final Prefs prefs) {
-        heading("Batterie");
-        final boolean economy = prefs.economy();
-        text(
-                economy
-                        ? "Économie activée : au repos, aucune connexion. L'app officielle Home Assistant réveille"
-                                + " Appel Maison à chaque appel. Ce réveil est vérifié une fois par jour."
-                        : "Connexion permanente : la sonnerie la plus rapide, mais la plus gourmande.");
-        button(
-                testing ? "Essai en cours… (30 s au plus)" : economy ? "Revenir à la connexion permanente" : "Activer l'économie de batterie",
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        if (testing) return;
-                        if (economy) {
-                            Power.economy(getApplicationContext(), false);
-                            draw();
-                        } else {
-                            tryEconomy();
-                        }
-                    }
-                });
-    }
-
-    private void tryEconomy() {
-        testing = true;
-        draw();
-        final android.content.Context app = getApplicationContext();
-        Power.test(
-                this,
-                new Power.Result() {
-                    @Override
-                    public void done(String problem) {
-                        testing = false;
-                        if (problem == null) Power.economy(app, true);
-                        if (isDestroyed()) return;
-                        message(
-                                problem == null
-                                        ? "Le réveil fonctionne : l'économie est activée. Fais quand même un appel de test"
-                                                + " après une heure, téléphone verrouillé."
-                                        : "L'économie n'est pas activée.\n" + problem);
-                        draw();
-                    }
-                });
-    }
-
-    private void permissions() {
-        boolean header = false;
-        if (!Api.notificationsEnabled(this)) {
-            header = need(header, "Notifications", "Sans elles, aucun appel ne s'affiche.", notificationSettings());
-        }
-        if (!Api.canFullScreen(this)) {
-            header =
-                    need(
-                            header,
-                            "Plein écran",
-                            "Pour afficher l'appel sur l'écran verrouillé.",
-                            packageIntent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT"));
-        }
-        if (!((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName())) {
-            header =
-                    need(
-                            header,
-                            "Batterie sans restriction",
-                            "Pour sonner aussi quand le téléphone est en veille.",
-                            packageIntent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
-        }
-        if (!Settings.canDrawOverlays(this)) {
-            header =
-                    need(
-                            header,
-                            "Par-dessus les autres apps (conseillé)",
-                            "Pour ouvrir l'appel en grand même quand tu utilises le téléphone.",
-                            packageIntent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
-        }
-        if (!header) {
-            heading("Autorisations");
-            text("Tout est en ordre.");
-        }
-    }
-
-    private boolean need(boolean header, String name, String why, final Runnable action) {
-        if (!header) heading("À autoriser");
-        text(name + "\n" + why);
-        button("Autoriser", action);
-        return true;
-    }
-
-    private Runnable notificationSettings() {
-        return new Runnable() {
-            @Override
-            public void run() {
-                if (Build.VERSION.SDK_INT >= 33
-                        && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
-                        && !new Prefs(MainActivity.this).askedNotifications()) {
-                    new Prefs(MainActivity.this).setAskedNotifications();
-                    requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
-                    return;
-                }
-                // Refusé auparavant : Android n'affiche plus la question.
-                open(
-                        new Intent("android.settings.APP_NOTIFICATION_SETTINGS")
-                                .putExtra("android.provider.extra.APP_PACKAGE", getPackageName()));
-            }
-        };
-    }
-
-    private Runnable packageIntent(final String action) {
-        return new Runnable() {
-            @Override
-            public void run() {
-                open(new Intent(action, Uri.parse("package:" + getPackageName())));
-            }
-        };
-    }
-
-    private void open(Intent intent) {
-        try {
-            startActivity(intent);
-        } catch (ActivityNotFoundException | SecurityException err) {
-            details();
-        }
-    }
-
-    private void details() {
-        startActivity(
-                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-    }
-
-    // Association -----------------------------------------------------------
-
-    private void paste() {
-        ClipData clip = ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
-        CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
-        ask(text == null ? null : text.toString());
-    }
-
-    /** Montre toujours l'adresse : un lien peut venir de n'importe où. */
-    private void ask(String link) {
-        final Pairing target = Pairing.parse(link);
-        if (target == null) {
-            message("Ce n'est pas un code d'association Appel Maison.");
+        if (!paired) return;
+        if (Messages.all().isEmpty()) {
+            TextView empty = text("Aucun message. Les automatisations en envoient avec l'action « Envoyer un message ».", 16, 0xFF202124);
+            empty.setPadding(0, dp(16), 0, 0);
+            page.addView(empty);
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Associer ce téléphone ?")
-                .setMessage("Home Assistant : " + target.url)
-                .setNegativeButton("Annuler", null)
-                .setPositiveButton(
-                        "Associer",
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                pair(target);
-                            }
-                        })
-                .show();
+        for (JSONObject message : Messages.all()) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+            params.topMargin = dp(12);
+            page.addView(card(message), params);
+        }
+        Button clear = button("Tout effacer sur ce téléphone");
+        clear.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        confirmClear();
+                    }
+                });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(24);
+        page.addView(clear, params);
     }
 
-    private void pair(final Pairing target) {
-        if (pairing) return;
-        pairing = true;
-        draw();
-        new Thread("pair") {
-            @Override
-            public void run() {
-                String token = null, error = null;
-                try {
-                    token = target.exchange(Link.phoneName());
-                } catch (IOException | RuntimeException err) {
-                    error = err.getMessage() == null ? err.toString() : err.getMessage();
-                }
-                final String newToken = token, problem = error;
-                runOnUiThread(
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                paired(target, newToken, problem);
-                            }
-                        });
+    private View card(final JSONObject message) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(message.optLong("at") > readBefore ? 0xFFE3F2FD : 0xFFF3F4F6);
+        shape.setCornerRadius(dp(14));
+        card.setBackground(shape);
+
+        long at = message.optLong("at");
+        card.addView(
+                text(
+                        DateUtils.formatDateTime(
+                                this,
+                                at,
+                                DateUtils.FORMAT_SHOW_DATE
+                                        | DateUtils.FORMAT_SHOW_TIME
+                                        | DateUtils.FORMAT_SHOW_WEEKDAY
+                                        | DateUtils.FORMAT_ABBREV_ALL),
+                        13,
+                        0xFF5F6368));
+        String title = J.str(message, "title");
+        if (title != null && !title.isEmpty()) {
+            TextView view = text(title, 18, 0xFF202124);
+            view.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(view);
+        }
+        TextView body = text(message.optString("message"), 16, 0xFF202124);
+        body.setTextIsSelectable(true);
+        card.addView(body);
+        if (Messages.imagePath(message) != null) card.addView(picture(Messages.imagePath(message), at), pictureSize());
+
+        JSONObject done = message.optJSONObject("done");
+        if (done != null) {
+            TextView view = text("✓ " + J.str(done, "label", "") + " · " + J.str(done, "by", ""), 14, 0xFF2E7D32);
+            view.setPadding(0, dp(8), 0, 0);
+            card.addView(view);
+        }
+        boolean expired = System.currentTimeMillis() - at > BUTTONS_MS;
+        JSONArray buttons = message.optJSONArray("buttons");
+        for (int i = 0; buttons != null && i < buttons.length(); i++) {
+            final int index = i;
+            JSONObject spec = buttons.optJSONObject(i);
+            // Un lien reste utile ; une action, non.
+            if (expired && J.str(spec, "url") == null) continue;
+            Button view = button(J.str(spec, "label", "?"));
+            view.setEnabled(!busy);
+            view.setOnClickListener(
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View clicked) {
+                            press(message, index);
+                        }
+                    });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+            params.topMargin = dp(6);
+            card.addView(view, params);
+        }
+        return card;
+    }
+
+    private LinearLayout.LayoutParams pictureSize() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(10);
+        return params;
+    }
+
+    private View picture(final String path, final long at) {
+        final ImageView view = new ImageView(this);
+        view.setAdjustViewBounds(true);
+        view.setMaxHeight(dp(420));
+        view.setMinimumHeight(dp(60));
+        view.setContentDescription("Photo du message, toucher pour agrandir et enregistrer");
+        view.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View clicked) {
+                        if (PICTURES.get(path) != null) enlarge(PICTURES.get(path), path, at);
+                    }
+                });
+        if (PICTURES.get(path) != null) {
+            view.setImageBitmap(PICTURES.get(path));
+            return view;
+        }
+        Images.load(
+                this,
+                path,
+                new Images.Callback() {
+                    @Override
+                    public void done(Bitmap bitmap) {
+                        if (bitmap == null) return;
+                        PICTURES.put(path, bitmap);
+                        view.setImageBitmap(bitmap);
+                    }
+                });
+        return view;
+    }
+
+    private void enlarge(Bitmap bitmap, final String path, final long at) {
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        ImageView view = new ImageView(this);
+        view.setImageBitmap(bitmap);
+        view.setContentDescription("Photo du message, toucher pour fermer");
+        view.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View clicked) {
+                        dialog.dismiss();
+                    }
+                });
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setFitsSystemWindows(true);
+        box.addView(view, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.setMargins(dp(16), dp(8), dp(16), dp(24));
+        box.addView(saveButton(path, at), params);
+        dialog.setContentView(box);
+        dialog.show();
+    }
+
+    private Button saveButton(final String path, final long at) {
+        final Button save = button("Enregistrer dans la galerie");
+        save.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View clicked) {
+                        if (Build.VERSION.SDK_INT < 29) {
+                            Calls.toast("Il faut Android 10 ou plus récent");
+                            return;
+                        }
+                        save.setEnabled(false);
+                        save.setText("Enregistrement…");
+                        Images.save(
+                                getApplicationContext(),
+                                path,
+                                at,
+                                new Images.Saved() {
+                                    @Override
+                                    public void done(String problem) {
+                                        save.setEnabled(problem != null);
+                                        save.setText(problem == null ? "✓ Dans la galerie, album Appel Maison" : "Réessayer l'enregistrement");
+                                        if (problem != null) Calls.toast(problem);
+                                    }
+                                });
+                    }
+                });
+        return save;
+    }
+
+    // Gestes ---------------------------------------------------------------
+
+    private void press(JSONObject message, int index) {
+        JSONArray buttons = message.optJSONArray("buttons");
+        JSONObject spec = buttons == null ? null : buttons.optJSONObject(index);
+        if (spec == null || busy) return;
+        String url = J.str(spec, "url");
+        if (url != null) {
+            if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (ActivityNotFoundException err) {
+                Calls.toast("Aucune application pour cela");
             }
-        }.start();
-    }
-
-    private void paired(Pairing target, String token, String problem) {
-        pairing = false;
-        if (token != null) {
-            Link.get(this).stop();
-            new Prefs(this).pair(target.url, token);
-            Api.startLink(this);
-            Link.get(this).ensure();
-            Power.report(this);
-            if (!Api.notificationsEnabled(this)) notificationSettings().run();
+            return;
         }
-        if (isDestroyed()) return;
-        if (problem != null) message("Association impossible.\n" + problem);
+        busy = true;
         draw();
-    }
-
-    private void confirmUnpair() {
-        new AlertDialog.Builder(this)
-                .setMessage("Dissocier ce téléphone ? Il ne recevra plus d'appels. Pense à le supprimer aussi dans le panneau.")
-                .setNegativeButton("Annuler", null)
-                .setPositiveButton(
-                        "Dissocier",
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                new Prefs(MainActivity.this).unpair();
-                                Messages.forget();
-                                Link.get(MainActivity.this).stop();
-                                stopService(new Intent(MainActivity.this, LinkService.class));
-                                draw();
-                            }
-                        })
-                .show();
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (result != RESULT_OK || data == null) return;
-        if (request == SCAN) {
-            ask(data.getStringExtra("text"));
-        } else if (request >= RINGTONE && request < RINGTONE + PRIORITIES.length) {
-            Uri uri = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
-            boolean standard = uri == null || RingtoneManager.isDefault(uri);
-            new Prefs(this).ringtone(PRIORITIES[request - RINGTONE], standard ? null : uri.toString());
-            draw();
-        }
-    }
-
-    // Sonnerie -------------------------------------------------------------
-
-    private void ringtone(final Prefs prefs, final String priority, final String label, String rule) {
-        text(label + " : " + ringtoneName(prefs, priority) + "\n" + rule);
-        button(
-                "Régler « " + label + " »",
+        Messages.press(
+                message.optString("id"),
+                index,
                 new Runnable() {
                     @Override
                     public void run() {
-                        ringtoneMenu(prefs, priority, label);
+                        busy = false;
+                        if (!isDestroyed()) draw();
                     }
                 });
     }
 
-    private void ringtoneMenu(final Prefs prefs, final String priority, String label) {
-        // Une alarme doit toujours s'entendre : pas de vibreur seul.
-        final boolean critical = priority.equals("critical");
-        String[] choices =
-                critical
-                        ? new String[] {"Choisir la sonnerie", "Essayer 5 secondes"}
-                        : new String[] {"Choisir la sonnerie", "Essayer 5 secondes", "Vibreur seul"};
+    private void confirmClear() {
         new AlertDialog.Builder(this)
-                .setTitle("Appel de priorité « " + label + " »")
-                .setItems(
-                        choices,
+                .setMessage("Effacer tous les messages de ce téléphone ?")
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton(
+                        "Effacer",
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
-                                if (which == 0) {
-                                    chooseRingtone(prefs, priority);
-                                } else if (which == 1) {
-                                    preview(priority);
-                                } else {
-                                    prefs.vibrateOnly(priority, true);
-                                    draw();
-                                }
+                                Messages.clear();
                             }
                         })
                 .show();
-    }
-
-    /** Sonne comme le ferait un vrai appel de cette priorité. */
-    private void preview(String priority) {
-        // Un vrai appel est en cours : ne pas s'y mêler.
-        if (Calls.front() != null) return;
-        endPreview.run();
-        sample = new Ringer(this);
-        sample.start(priority);
-        page.postDelayed(endPreview, 5000);
-    }
-
-    private String ringtoneName(Prefs prefs, String priority) {
-        if (prefs.vibrateOnly(priority)) return "vibreur seul";
-        String standard = priority.equals("critical") ? "son du réveil" : "sonnerie du téléphone";
-        if (prefs.ringtone(priority) == null) return standard;
-        try {
-            Ringtone tone = RingtoneManager.getRingtone(this, Uri.parse(prefs.ringtone(priority)));
-            return tone == null ? standard : tone.getTitle(this);
-        } catch (RuntimeException err) {
-            return standard;
-        }
-    }
-
-    private void chooseRingtone(Prefs prefs, String priority) {
-        int type = Ringer.soundType(priority);
-        Uri standard = RingtoneManager.getDefaultUri(type);
-        String chosen = prefs.ringtone(priority);
-        Intent picker =
-                new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, type)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                        .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, standard)
-                        .putExtra(
-                                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
-                                chosen == null ? standard : Uri.parse(chosen));
-        try {
-            startActivityForResult(picker, RINGTONE + Arrays.asList(PRIORITIES).indexOf(priority));
-        } catch (ActivityNotFoundException err) {
-            message("Pas de sélecteur de sonnerie sur ce téléphone.");
-        }
-    }
-
-    // Aides ----------------------------------------------------------------
-
-    private void message(String text) {
-        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show();
     }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private TextView add(String value, int size, int color, int top) {
+    private TextView text(String value, int size, int color) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(top);
-        page.addView(view, params);
         return view;
     }
 
-    private void title(String value) {
-        add(value, 28, 0xFF0D47A1, 0).setTypeface(Typeface.DEFAULT_BOLD);
-    }
-
-    private void heading(String value) {
-        add(value, 18, 0xFF1565C0, 24).setTypeface(Typeface.DEFAULT_BOLD);
-    }
-
-    private void text(String value) {
-        add(value, 16, 0xFF202124, 8);
-    }
-
-    private void button(String label, final Runnable action) {
+    private Button button(String label) {
         Button view = new Button(this);
         view.setText(label);
         view.setAllCaps(false);
         view.setTextSize(16);
-        view.setMinHeight(dp(48));
-        view.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View clicked) {
-                        action.run();
-                    }
-                });
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(8);
-        page.addView(view, params);
+        return view;
     }
 }
