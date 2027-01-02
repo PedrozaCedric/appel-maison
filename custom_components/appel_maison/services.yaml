@@ -68,3 +68,23 @@ send_message:
       example: "sel"
       selector:
         text:
+    category:
+      example: "Sonnette"
+      selector:
+        text:
+    reply:
+      default: false
+      selector:
+        boolean:
+    video:
+      selector:
+        entity:
+          filter:
+            domain: camera
+    video_seconds:
+      default: 8
+      selector:
+        number:
+          min: 2
+          max: 20
+          unit_of_measurement: s

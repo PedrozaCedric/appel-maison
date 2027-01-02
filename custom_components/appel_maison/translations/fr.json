@@ -73,6 +73,22 @@
         "tag": {
           "name": "Étiquette",
           "description": "Un nouveau message avec la même étiquette remplace le précédent."
+        },
+        "category": {
+          "name": "Catégorie",
+          "description": "Trie les messages dans l'app : Sonnette, Alarme, Technique…"
+        },
+        "reply": {
+          "name": "Autoriser la réponse",
+          "description": "Les téléphones peuvent répondre par un texte ou à la voix, diffusés à la maison."
+        },
+        "video": {
+          "name": "Vidéo",
+          "description": "Caméra filmée quelques secondes ; la vidéo s'ajoute ensuite au message."
+        },
+        "video_seconds": {
+          "name": "Durée de la vidéo",
+          "description": "Durée de la vidéo."
         }
       }
     }

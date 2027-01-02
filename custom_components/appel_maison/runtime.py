@@ -11,7 +11,9 @@ from .call_manager import CallManager
 from .const import DOMAIN
 from .devices import DeviceManager
 from .history import CallHistory
+from .house import HouseManager
 from .messages import MessageManager
+from .monitor import PhoneMonitor
 from .pairing import PairingCodes
 from .push import PushClient
 from .store import AppelMaisonStore
@@ -30,6 +32,8 @@ class AppelMaisonData:
     pairing: PairingCodes
     history: CallHistory
     messages: MessageManager
+    house: HouseManager
+    monitor: PhoneMonitor
 
 
 type AppelMaisonConfigEntry = ConfigEntry[AppelMaisonData]

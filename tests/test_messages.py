@@ -68,8 +68,18 @@ async def test_message(hass: HomeAssistant, phone, tmp_path) -> None:  # noqa: F
     device = phone.data.devices.devices[DEVICE]
     assert await phone.data.messages.async_image(payload["id"], device) == PNG
 
-    result = await _command(phone, "message_action", message_id=payload["id"], index=0)
-    assert result["result"]["done"] == {"label": "Ouvrir", "by": "Téléphone"}
+    await phone.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/message_action",
+            "device_id": DEVICE,
+            "message_id": payload["id"],
+            "index": 0,
+        }
+    )
+    # The other phones see who pressed it.
+    _, update = await _message(phone)
+    assert update["done"] == {"label": "Ouvrir", "by": "Téléphone"}
+    assert (await phone.receive_json())["result"]["done"] == update["done"]
     assert opened[0].data["entity_id"] == "lock.entree"
     assert events[0].data["button"] == "Ouvrir"
 

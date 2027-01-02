@@ -77,6 +77,10 @@ data:
   camera: camera.entree           # ou image: /config/…/photo.png
   importance: high                # low (sans son), normal, high
   tag: sonnette                   # facultatif : remplace le message précédent
+  category: Sonnette              # facultatif : pour trier dans l'app
+  video: camera.entree            # facultatif : courte vidéo, ajoutée ensuite
+  video_seconds: 8                # 2 à 20
+  reply: true                     # facultatif : autorise la réponse
   buttons:                        # facultatif, 3 au maximum
     - label: Ouvrir
       action: lock.unlock
@@ -87,6 +91,10 @@ data:
 
 - L'app s'ouvre sur les messages. En haut : une pastille (verte connecté, rouge
   non connecté) et la roue crantée des réglages.
+- La loupe cherche dans les messages, les pastilles les trient par catégorie, la
+  croix en supprime un (sur ce téléphone seulement).
+- La vidéo est copiée telle que la caméra l'envoie. Il faut une caméra avec un flux
+  (RTSP par exemple). Les 20 dernières sont gardées, hors des sauvegardes.
 - Un téléphone éteint reçoit ses messages à son retour.
 - Toucher une photo l'agrandit ; « Enregistrer dans la galerie » la copie dans
   l'album Appel Maison (Android 10 ou plus récent).
@@ -96,6 +104,36 @@ data:
 - `image` : le dossier doit figurer dans `allowlist_external_dirs`.
 - Événement à chaque bouton : `appel_maison_message_action` (`tag`, `button`,
   `device_name`).
+
+## Parler à la maison
+
+Panneau → Réglages → **Parler à la maison** : enceintes, voix, script d'affichage
+et réponses toutes prêtes. Ensuite, dans l'app :
+
+- **Répondre** à un message envoyé avec `reply: true`, aussi depuis la notification ;
+- **Écrire** ou **Parler à la maison** à tout moment, et pendant un appel (micro).
+
+Le script d'affichage reçoit `titre`, `texte`, `parler` (vide si l'enceinte lit déjà
+le texte), `qui` et `duree`. Chaque envoi déclenche l'événement `appel_maison_reply`
+(`text`, `voice`, `name`, `tag`, `message_id`, `device_name`). Le nom dit à la maison
+(« Papa ») se choisit avec le crayon de l'onglet Téléphones.
+
+## Boutons rapides
+
+Panneau → Réglages → **Boutons rapides** : jusqu'à 12 actions en haut de l'app, avec
+confirmation, empreinte ou code au choix.
+
+## Surveillance
+
+- **Essai de l'alarme** : à l'intervalle choisi, en heures ou en jours, sur tous les
+  téléphones ou ceux choisis. Invisible et silencieux. Le téléphone répond par chaque
+  canal et signale ce qui l'empêcherait de sonner. Sans réponse, deux nouveaux essais à
+  10 minutes d'écart avant l'alerte. « Tester maintenant » donne le résultat tout de suite.
+- **Téléphone injoignable** : alerte après la durée choisie, puis au retour du téléphone.
+- Événements : `appel_maison_check` (`success`, `phones`),
+  `appel_maison_phone_unreachable`, `appel_maison_phone_reachable` (`device_name`).
+
+L'essai ne fait pas sonner : un vrai appel de test reste utile de temps en temps.
 
 ## Appels : compléments
 
@@ -107,6 +145,10 @@ Sonnerie selon la priorité de l'appel, réglable sur chaque téléphone dans l'
 - **critique** : son et volume du réveil, même en mode silencieux ;
 - **urgente** : sonnerie du téléphone ;
 - **normale** : vibreur seul.
+
+**Heures calmes**, dans les réglages de l'app : messages sans son et, au choix, appels
+non critiques sans sonnerie. Un appel critique sonne toujours. L'app suit le thème clair
+ou sombre du téléphone.
 
 ## Compiler
 

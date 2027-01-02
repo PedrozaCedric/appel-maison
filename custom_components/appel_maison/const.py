@@ -28,6 +28,9 @@ PUSH_BACKUP_TEST: Final = "backup_test"
 
 # Messages (see messages.py): notifications kept on the phones, no ringing.
 PUSH_MESSAGE: Final = "message"
+# Silent test of a phone (see monitor.py), understood from this app version.
+PUSH_CHECK: Final = "check"
+CHECK_MIN_APP: Final = (1, 6, 0)
 MESSAGES_STORAGE_KEY: Final = f"{DOMAIN}.messages"
 MESSAGE_MAX_COUNT: Final = 300
 MESSAGE_MAX_DAYS: Final = 30
@@ -35,6 +38,17 @@ MESSAGE_MAX_DAYS: Final = 30
 MESSAGE_ACTION_HOURS: Final = 24
 MESSAGE_IMAGE_URL: Final = f"/api/{DOMAIN}/message_image/{{message_id}}"
 SERVICE_SEND_MESSAGE: Final = "send_message"
+MESSAGE_VIDEO_URL: Final = f"/api/{DOMAIN}/message_video/{{message_id}}"
+# Short videos kept (several MB each), and their length (seconds).
+MESSAGE_MAX_VIDEOS: Final = 20
+DEFAULT_VIDEO_SECONDS: Final = 8
+# Recording sent by a phone, and its copy for the speakers (see house.py).
+VOICE_URL: Final = f"/api/{DOMAIN}/voice"
+AUDIO_URL: Final = f"/api/{DOMAIN}/audio/{{key}}"
+EVENT_REPLY: Final = f"{DOMAIN}_reply"
+EVENT_CHECK: Final = f"{DOMAIN}_check"
+EVENT_PHONE_UNREACHABLE: Final = f"{DOMAIN}_phone_unreachable"
+EVENT_PHONE_REACHABLE: Final = f"{DOMAIN}_phone_reachable"
 EVENT_MESSAGE_ACTION: Final = f"{DOMAIN}_message_action"
 
 # Frontend panel.
@@ -68,6 +82,27 @@ DEFAULT_SETTINGS: Final = {
     # Call history kept by Appel Maison (see history.py), limited by number of
     # calls or by age. The events are always in the Home Assistant logbook.
     "history": {"enabled": True, "limit": "calls", "max_calls": 200, "max_days": 30},
+    # Alert when a phone is silent for this long (see monitor.py).
+    "monitor": {"enabled": True, "hours": 12},
+    # Silent test of the alarm; ``time`` only counts for an interval in days.
+    "check": {
+        "enabled": True,
+        "every": 7,
+        "unit": "days",
+        "time": "10:00:00",
+        "all": True,
+        "device_ids": [],
+        "notify_success": False,
+    },
+    # What the phones send to the house (see house.py).
+    "house": {
+        "speakers": [],
+        "tts": "",
+        "script": "",
+        "replies": ["J'arrive", "Bien reçu", "Je t'appelle"],
+    },
+    # Quick buttons of the app.
+    "shortcuts": [],
 }
 
 # Call lifecycle.

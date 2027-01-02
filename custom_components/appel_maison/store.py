@@ -36,6 +36,8 @@ class AppelMaisonStore:
         # Refresh tokens created by the pairing (ids): only phones connected
         # with one of them can register.
         self.pairing_tokens: set[str] = set()
+        # Tests and silent phones (see monitor.py).
+        self.health: dict[str, Any] = {}
         # Incremented on every change of the definitions, so the app knows
         # when its cached screens are outdated.
         self.config_version = 0
@@ -50,6 +52,7 @@ class AppelMaisonStore:
         # Sections added to the defaults later get their default values.
         self.settings = self.settings | data.get("settings", {})
         self.favorites = data.get("favorites", [])
+        self.health = data.get("health", {})
         # Tokens deleted from the user profiles meanwhile are forgotten.
         self.pairing_tokens = {
             token_id
@@ -67,6 +70,7 @@ class AppelMaisonStore:
             "config_version": self.config_version,
             "settings": self.settings,
             "favorites": self.favorites,
+            "health": self.health,
             "pairing_tokens": sorted(self.pairing_tokens),
             "definitions": list(self.definitions.values()),
             "devices": [device.as_dict() for device in self.devices.values()],
@@ -111,6 +115,12 @@ class AppelMaisonStore:
     def async_set_favorites(self, favorites: list[str]) -> None:
         """Replace the designer favourites (they do not concern the phones)."""
         self.favorites = favorites
+        self._schedule_save()
+
+    @callback
+    def async_set_health(self, **values: Any) -> None:
+        """Save results of the monitoring (they do not concern the phones)."""
+        self.health = self.health | values
         self._schedule_save()
 
     # Pairing tokens --------------------------------------------------------

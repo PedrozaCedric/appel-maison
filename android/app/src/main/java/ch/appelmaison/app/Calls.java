@@ -162,6 +162,7 @@ final class Calls {
                         if (kind.equals("incoming_call")) incoming(payload, received);
                         else if (kind.equals("call_cancelled")) cancelled(payload);
                         else if (kind.equals("backup_test")) Power.tested(app);
+                        else if (kind.equals("check")) Check.answer(app, payload);
                         else if (kind.equals("message")) Messages.incoming(payload);
                     }
                 });
@@ -398,7 +399,7 @@ final class Calls {
             manager.cancel(CALL_ID);
             shown = null;
         } else {
-            if (front.mine) ringer.stop();
+            if (front.mine || Quiet.call(app, front.priority)) ringer.stop();
             else ringer.start(front.priority);
             // Nouvel appel : une notification neuve, qui s'affiche à nouveau.
             boolean fresh = !front.id.equals(shown);

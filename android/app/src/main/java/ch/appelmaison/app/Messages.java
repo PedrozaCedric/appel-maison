@@ -3,12 +3,12 @@ package ch.appelmaison.app;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
-import android.os.Handler;
-import android.os.Looper;
+import android.os.Build;
 import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
@@ -117,6 +117,27 @@ final class Messages {
         for (Listener listener : new ArrayList<>(LISTENERS)) listener.onMessagesChanged();
     }
 
+    /** Les messages à montrer : sans ceux supprimés un par un. */
+    static List<JSONObject> shown() {
+        Set<String> deleted = new Prefs(app).messagesDeleted();
+        List<JSONObject> list = new ArrayList<>();
+        for (JSONObject message : all()) if (!deleted.contains(message.optString("id"))) list.add(message);
+        return list;
+    }
+
+    /** Supprime un message de ce téléphone, ou le remet. */
+    static void delete(String id, boolean gone) {
+        Set<String> deleted = new Prefs(app).messagesDeleted();
+        if (gone) deleted.add(id);
+        else deleted.remove(id);
+        // Oublie ceux que la maison n'a plus.
+        Set<String> known = new HashSet<>();
+        for (JSONObject message : all()) known.add(message.optString("id"));
+        deleted.retainAll(known);
+        new Prefs(app).messagesDeleted(deleted);
+        for (Listener listener : new ArrayList<>(LISTENERS)) listener.onMessagesChanged();
+    }
+
     private static int index(String id) {
         List<JSONObject> list = all();
         for (int i = 0; i < list.size(); i++) if (list.get(i).optString("id").equals(id)) return i;
@@ -163,11 +184,26 @@ final class Messages {
 
     static void incoming(JSONObject message) {
         String id = J.str(message, "id");
-        if (id == null || index(id) >= 0) return;
+        if (id == null) return;
+        // Réponse d'un autre téléphone, bouton utilisé, vidéo prête.
+        if (message.optBoolean("update")) {
+            message.remove("update");
+            update(message);
+            return;
+        }
+        if (index(id) >= 0) return;
         if (message.optLong("at") <= new Prefs(app).messagesCleared()) return;
         add(message);
         save();
         notifyPhone(message);
+    }
+
+    /** Nouvel état d'un message déjà là. */
+    static void update(JSONObject message) {
+        int i = index(message.optString("id"));
+        if (i < 0) return;
+        all().set(i, message);
+        save();
     }
 
     private static void add(JSONObject message) {
@@ -230,11 +266,7 @@ final class Messages {
                         new HaSession.Reply() {
                             @Override
                             public void ok(Object result) {
-                                int i = index(id);
-                                if (i >= 0) {
-                                    all().set(i, (JSONObject) result);
-                                    save();
-                                }
+                                update((JSONObject) result);
                                 Calls.toast("C'est fait");
                                 done.run();
                             }
@@ -289,7 +321,9 @@ final class Messages {
         String text = message.optString("message");
         String importance = J.str(message, "importance", "normal");
         String channel =
-                importance.equals("high")
+                Quiet.now(app)
+                        ? Api.CHANNEL_MESSAGE_LOW
+                        : importance.equals("high")
                         ? Api.CHANNEL_MESSAGE_HIGH
                         : importance.equals("low") ? Api.CHANNEL_MESSAGE_LOW : Api.CHANNEL_MESSAGE;
         Notification.Builder builder =
@@ -321,7 +355,53 @@ final class Messages {
                                     (Icon) null, J.str(buttons.optJSONObject(i), "label", "?"), open(id, i))
                             .build());
         }
+        if (message.optBoolean("reply")) replies(builder, id, buttons == null ? 0 : buttons.length());
         return builder.build();
+    }
+
+    /** « Répondre », puis les phrases toutes prêtes, dans les 3 places d'Android. */
+    private static void replies(Notification.Builder builder, String id, int used) {
+        List<String> phrases = new House(app).replies;
+        if (used < 3) {
+            RemoteInput field =
+                    new RemoteInput.Builder(SystemReceiver.TEXT)
+                            .setLabel("Ta réponse, lue à la maison")
+                            .setChoices(phrases.toArray(new CharSequence[0]))
+                            .build();
+            builder.addAction(
+                    new Notification.Action.Builder((Icon) null, "Répondre", reply(id, null)).addRemoteInput(field).build());
+            used++;
+        }
+        for (int i = 0; i < phrases.size() && used < 3; i++, used++) {
+            builder.addAction(new Notification.Action.Builder((Icon) null, phrases.get(i), reply(id, phrases.get(i))).build());
+        }
+    }
+
+    private static PendingIntent reply(String id, String text) {
+        Intent intent =
+                new Intent(app, SystemReceiver.class)
+                        .setAction(SystemReceiver.REPLY)
+                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                        .putExtra("message", id);
+        if (text != null) intent.putExtra(SystemReceiver.TEXT, text);
+        // Android ajoute le texte saisi à l'Intent : il doit rester modifiable.
+        int mutable = text == null && Build.VERSION.SDK_INT >= 31 ? 0x02000000 : 0;
+        int fixed = text == null ? 0 : PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(
+                app, (id + "/" + text).hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT | mutable | fixed);
+    }
+
+    /** Réponse partie : la notification s'en va. Sinon, elle revient avec son bouton. */
+    static void replied(String id, String problem) {
+        Calls.toast(problem == null ? "Réponse diffusée à la maison" : problem);
+        JSONObject message = find(id);
+        if (message == null) return;
+        if (problem == null) {
+            SHOWN.remove(id);
+            manager().cancel(tag(message), NOTIFICATION);
+        } else {
+            manager().notify(tag(message), NOTIFICATION, build(message, null));
+        }
     }
 
     private static PendingIntent open(String id, int button) {

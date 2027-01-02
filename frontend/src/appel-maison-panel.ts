@@ -157,7 +157,7 @@ export class AppelMaisonPanel extends LitElement {
       case "history":
         return html`<cb-history-view .hass=${this.hass} .devices=${this._devices}></cb-history-view>`;
       case "settings":
-        return html`<cb-settings-view .hass=${this.hass}></cb-settings-view>`;
+        return html`<cb-settings-view .hass=${this.hass} .devices=${this._devices}></cb-settings-view>`;
     }
   }
 

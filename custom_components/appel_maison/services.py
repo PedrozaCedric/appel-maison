@@ -17,6 +17,7 @@ from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 
 from .const import (
+    DEFAULT_VIDEO_SECONDS,
     DOMAIN,
     SERVICE_CANCEL_CALL,
     SERVICE_SEND_MESSAGE,
@@ -51,6 +52,12 @@ SEND_MESSAGE_SCHEMA = vol.Schema(
         vol.Exclusive("image", "picture"): cv.string,
         vol.Optional("importance", default="normal"): vol.In(["low", "normal", "high"]),
         vol.Optional("tag"): cv.string,
+        vol.Optional("category"): vol.All(cv.string, vol.Length(max=30)),
+        vol.Optional("reply", default=False): cv.boolean,
+        vol.Optional("video"): cv.entity_domain("camera"),
+        vol.Optional("video_seconds", default=DEFAULT_VIDEO_SECONDS): vol.All(
+            vol.Coerce(int), vol.Range(min=2, max=20)
+        ),
         vol.Optional("buttons", default=[]): vol.All(
             cv.ensure_list,
             vol.Length(max=3),
@@ -129,6 +136,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
             buttons=[dict(button) for button in values["buttons"]],
             importance=values["importance"],
             tag=values.get("tag"),
+            category=values.get("category"),
+            reply=values["reply"],
+            video_entity=values.get("video"),
+            video_seconds=values["video_seconds"],
         )
 
     hass.services.async_register(

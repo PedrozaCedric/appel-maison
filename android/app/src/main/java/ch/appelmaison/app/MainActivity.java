@@ -9,19 +9,36 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.VideoView;
+import java.io.File;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -42,6 +59,22 @@ public final class MainActivity extends Activity implements Messages.Listener, L
             };
 
     private LinearLayout page;
+    private Look look;
+    private final Guard guard = new Guard(this);
+    private EditText search;
+    /** « Message supprimé », avec de quoi le remettre. */
+    private Button undo;
+    private final Runnable hideUndo =
+            new Runnable() {
+                @Override
+                public void run() {
+                    undo.setVisibility(View.GONE);
+                }
+            };
+    /** Catégorie montrée ; null : toutes ; vide : les messages sans catégorie. */
+    private String category;
+    /** Configuration dessinée, pour suivre les réglages du panneau. */
+    private String config = "";
     private ImageView dot;
     private boolean busy;
     /** Limite des messages signalés comme nouveaux sur cet écran. */
@@ -50,16 +83,21 @@ public final class MainActivity extends Activity implements Messages.Listener, L
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        look = new Look(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
         root.addView(header(), new LinearLayout.LayoutParams(MATCH, WRAP));
+        root.addView(searchField(), new LinearLayout.LayoutParams(MATCH, WRAP));
         ScrollView scroll = new ScrollView(this);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(16), dp(4), dp(16), dp(24));
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        undo = button("");
+        undo.setVisibility(View.GONE);
+        root.addView(undo, new LinearLayout.LayoutParams(MATCH, WRAP));
         setContentView(root);
         // Écran recréé (rotation) : ne pas appuyer une seconde fois sur le bouton.
         if (saved != null) return;
@@ -107,12 +145,25 @@ public final class MainActivity extends Activity implements Messages.Listener, L
 
     @Override
     protected void onStop() {
+        Voice.cancel(this);
         Messages.visible(false);
         Messages.removeListener(this);
         Link.get(this).removeListener(this);
         Calls.removeListener(this);
         Power.screen(this, false);
         super.onStop();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        guard.result(request, result);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (search.getVisibility() == View.VISIBLE) toggleSearch();
+        else super.onBackPressed();
     }
 
     @Override
@@ -124,6 +175,8 @@ public final class MainActivity extends Activity implements Messages.Listener, L
     @Override
     public void onLinkState() {
         drawState();
+        String latest = String.valueOf(new Prefs(this).config());
+        if (!latest.equals(config)) draw();
     }
 
     @Override
@@ -137,9 +190,21 @@ public final class MainActivity extends Activity implements Messages.Listener, L
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(16), dp(12), dp(4), dp(4));
-        TextView title = text("Messages", 28, 0xFF0D47A1);
+        TextView title = text("Messages", 28, look.title);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         bar.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
+
+        bar.addView(
+                symbol(
+                        "mdi:magnify",
+                        "Chercher",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                toggleSearch();
+                            }
+                        }),
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         dot = new ImageView(this);
         dot.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -156,20 +221,73 @@ public final class MainActivity extends Activity implements Messages.Listener, L
                 });
         bar.addView(dot, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        TextView gear = text("", 26, 0xFF5F6368);
-        gear.setTypeface(Mdi.font(this));
-        gear.setText(Mdi.glyph(this, "mdi:cog"));
-        gear.setGravity(Gravity.CENTER);
-        gear.setContentDescription("Réglages");
-        gear.setOnClickListener(
-                new View.OnClickListener() {
+        bar.addView(
+                symbol(
+                        "mdi:cog",
+                        "Réglages",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                settings();
+                            }
+                        }),
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return bar;
+    }
+
+    private TextView symbol(String icon, String description, final Runnable action) {
+        TextView view = text(Mdi.glyph(this, icon), 26, look.muted);
+        view.setTypeface(Mdi.font(this));
+        view.setGravity(Gravity.CENTER);
+        view.setContentDescription(description);
+        view.setOnClickListener(click(action));
+        return view;
+    }
+
+    private static View.OnClickListener click(final Runnable action) {
+        return new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                action.run();
+            }
+        };
+    }
+
+    private View searchField() {
+        search = new EditText(this);
+        search.setHint("Chercher dans les messages");
+        search.setSingleLine(true);
+        search.setTextSize(16);
+        search.setSaveEnabled(false);
+        search.setVisibility(View.GONE);
+        search.setPadding(dp(20), dp(8), dp(20), dp(12));
+        search.addTextChangedListener(
+                new TextWatcher() {
                     @Override
-                    public void onClick(View view) {
-                        settings();
+                    public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+                    @Override
+                    public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+                    @Override
+                    public void afterTextChanged(Editable text) {
+                        draw();
                     }
                 });
-        bar.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        return bar;
+        return search;
+    }
+
+    private void toggleSearch() {
+        InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (search.getVisibility() == View.VISIBLE) {
+            keyboard.hideSoftInputFromWindow(search.getWindowToken(), 0);
+            search.setVisibility(View.GONE);
+            search.setText("");
+        } else {
+            search.setVisibility(View.VISIBLE);
+            search.requestFocus();
+            keyboard.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
+        }
     }
 
     /** Verte : connecté. Rouge : non. Orange, un instant : connexion en cours. */
@@ -179,7 +297,7 @@ public final class MainActivity extends Activity implements Messages.Listener, L
         GradientDrawable shape = new GradientDrawable();
         shape.setShape(GradientDrawable.OVAL);
         shape.setSize(dp(14), dp(14));
-        shape.setColor(fine ? 0xFF2E7D32 : state == Link.CONNECTING ? 0xFFF9A825 : 0xFFD32F2F);
+        shape.setColor(fine ? look.good : state == Link.CONNECTING ? look.waiting : look.bad);
         dot.setImageDrawable(shape);
         dot.setContentDescription(LinkService.describe(this));
     }
@@ -230,17 +348,30 @@ public final class MainActivity extends Activity implements Messages.Listener, L
                     });
         }
         if (!paired) return;
-        if (Messages.all().isEmpty()) {
-            TextView empty = text("Aucun message. Les automatisations en envoient avec l'action « Envoyer un message ».", 16, 0xFF202124);
-            empty.setPadding(0, dp(16), 0, 0);
-            page.addView(empty);
+        config = String.valueOf(new Prefs(this).config());
+        House house = new House(this);
+        shortcuts(house);
+        talk(house);
+
+        List<JSONObject> all = Messages.shown();
+        if (all.isEmpty()) {
+            note("Aucun message. Les automatisations en envoient avec l'action « Envoyer un message ».");
             return;
         }
-        for (JSONObject message : Messages.all()) {
+        categories(all);
+        String words = simple(search.getText().toString().trim());
+        int found = 0;
+        for (JSONObject message : all) {
+            if (category != null && !category.equals(J.str(message, "category", ""))) continue;
+            if (!words.isEmpty() && !matches(message, words)) continue;
+            found++;
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
             params.topMargin = dp(12);
             page.addView(card(message), params);
         }
+        if (found == 0) note("Aucun message trouvé.");
+        // Filtrée, la liste ne montre pas tout ce qui serait effacé.
+        if (category != null || !words.isEmpty()) return;
         Button clear = button("Tout effacer sur ce téléphone");
         clear.setOnClickListener(
                 new View.OnClickListener() {
@@ -254,41 +385,332 @@ public final class MainActivity extends Activity implements Messages.Listener, L
         page.addView(clear, params);
     }
 
+    private void note(String value) {
+        TextView view = text(value, 16, look.text);
+        view.setPadding(0, dp(16), 0, 0);
+        page.addView(view);
+    }
+
+    /** Sans accents ni majuscules : « cloe » trouve « Cloé ». */
+    private static String simple(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean matches(JSONObject message, String words) {
+        String text =
+                simple(J.str(message, "title", "") + " " + J.str(message, "message", "") + " " + J.str(message, "category", ""));
+        for (String word : words.split("\\s+")) if (!text.contains(word)) return false;
+        return true;
+    }
+
+    /** Une pastille par catégorie présente. */
+    private void categories(List<JSONObject> all) {
+        Set<String> names = new LinkedHashSet<>();
+        for (JSONObject message : all) names.add(J.str(message, "category", ""));
+        boolean others = names.remove("");
+        if (category != null && !names.contains(category) && !(category.isEmpty() && others && !names.isEmpty())) category = null;
+        if (names.isEmpty()) return;
+        LinearLayout row = new LinearLayout(this);
+        chip(row, "Tout", null);
+        for (String name : names) chip(row, name, name);
+        if (others) chip(row, "Autres", "");
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(row);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(8);
+        page.addView(scroll, params);
+    }
+
+    private void chip(LinearLayout row, String label, final String value) {
+        boolean chosen = value == null ? category == null : value.equals(category);
+        TextView view = text(label, 15, chosen ? look.title : look.muted);
+        if (chosen) view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(dp(44));
+        view.setPadding(dp(16), 0, dp(16), 0);
+        view.setBackground(round(chosen ? look.fresh : look.card, 22));
+        view.setContentDescription(label + (chosen ? ", affiché" : ""));
+        view.setOnClickListener(
+                click(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                category = value;
+                                draw();
+                            }
+                        }));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, WRAP);
+        params.rightMargin = dp(8);
+        row.addView(view, params);
+    }
+
+    private GradientDrawable round(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    // Boutons rapides et messages à la maison ---------------------------------
+
+    private void shortcuts(House house) {
+        LinearLayout row = null;
+        for (int i = 0; i < house.shortcuts.size(); i++) {
+            if (i % 2 == 0) row = row();
+            final JSONObject spec = house.shortcuts.get(i);
+            tile(
+                    row,
+                    J.str(spec, "icon", ""),
+                    J.str(spec, "label", "?"),
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            runShortcut(spec);
+                        }
+                    });
+        }
+        if (house.shortcuts.size() % 2 == 1) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+    }
+
+    private void talk(House house) {
+        if (!house.voice && !house.text) return;
+        LinearLayout row = row();
+        if (house.voice) {
+            tile(
+                    row,
+                    "mdi:microphone",
+                    "Parler à la maison",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            Voice.open(MainActivity.this, null);
+                        }
+                    });
+        }
+        if (house.text) {
+            tile(
+                    row,
+                    "mdi:message-text",
+                    "Écrire à la maison",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            answer(null);
+                        }
+                    });
+        }
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(8);
+        page.addView(row, params);
+        return row;
+    }
+
+    private void tile(LinearLayout row, String icon, String label, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setMinimumHeight(dp(56));
+        tile.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tile.setBackground(round(look.card, 14));
+        String glyph = Mdi.glyph(this, icon);
+        if (glyph != null) {
+            TextView view = text(glyph, 24, look.heading);
+            view.setTypeface(Mdi.font(this));
+            view.setPadding(0, 0, dp(10), 0);
+            tile.addView(view);
+        }
+        TextView name = text(label, 15, look.text);
+        name.setMaxLines(2);
+        tile.addView(name, new LinearLayout.LayoutParams(0, WRAP, 1));
+        tile.setContentDescription(label);
+        tile.setAlpha(busy ? 0.5f : 1f);
+        tile.setOnClickListener(click(action));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH, 1);
+        if (row.getChildCount() > 0) params.leftMargin = dp(8);
+        row.addView(tile, params);
+    }
+
+    private void runShortcut(final JSONObject spec) {
+        if (busy) return;
+        guard.ask(
+                spec,
+                new Guard.Allowed() {
+                    @Override
+                    public void go(String code) {
+                        busy = true;
+                        draw();
+                        House.shortcut(getApplicationContext(), spec.optString("id"), code, finished("C'est fait"));
+                    }
+                });
+    }
+
+    private House.Done finished(final String success) {
+        return new House.Done() {
+            @Override
+            public void done(String problem) {
+                busy = false;
+                Calls.toast(problem == null ? success : problem);
+                if (!isDestroyed()) draw();
+            }
+        };
+    }
+
+    /** Phrase toute prête, texte libre ou voix ; message : celui auquel on répond, ou null. */
+    private void answer(final String message) {
+        final House house = new House(this);
+        final List<String> choices = new ArrayList<>(house.replies);
+        final int write = choices.size();
+        choices.add("✏️ Écrire…");
+        if (house.voice && message != null) choices.add("🎤 Parler");
+        new AlertDialog.Builder(this)
+                .setTitle(message == null ? "Message à la maison" : "Répondre")
+                .setItems(
+                        choices.toArray(new String[0]),
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface dialog, int which) {
+                                if (which < write) say(choices.get(which), message);
+                                else if (which == write) write(message);
+                                else Voice.open(MainActivity.this, message);
+                            }
+                        })
+                .show();
+    }
+
+    private void write(final String message) {
+        final EditText field = new EditText(this);
+        field.setInputType(
+                InputType.TYPE_CLASS_TEXT
+                        | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                        | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        field.setHint("Lu et affiché à la maison");
+        AlertDialog dialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(message == null ? "Message à la maison" : "Répondre")
+                        .setView(field)
+                        .setNegativeButton("Annuler", null)
+                        .setPositiveButton(
+                                "Envoyer",
+                                new DialogInterface.OnClickListener() {
+                                    @Override
+                                    public void onClick(DialogInterface box, int which) {
+                                        say(field.getText().toString().trim(), message);
+                                    }
+                                })
+                        .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+    }
+
+    private void say(String text, String message) {
+        if (text.isEmpty() || busy) return;
+        busy = true;
+        draw();
+        House.say(getApplicationContext(), text, message, finished("Diffusé à la maison"));
+    }
+
+    private void delete(final String id) {
+        Messages.delete(id, true);
+        undo.setText("Message supprimé · Annuler");
+        undo.setVisibility(View.VISIBLE);
+        undo.setOnClickListener(
+                click(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                hideUndo.run();
+                                Messages.delete(id, false);
+                            }
+                        }));
+        undo.removeCallbacks(hideUndo);
+        undo.postDelayed(hideUndo, 6000);
+    }
+
+    // Message ----------------------------------------------------------------
+
     private View card(final JSONObject message) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(message.optLong("at") > readBefore ? 0xFFE3F2FD : 0xFFF3F4F6);
-        shape.setCornerRadius(dp(14));
-        card.setBackground(shape);
+        card.setBackground(round(message.optLong("at") > readBefore ? look.fresh : look.card, 14));
+        final String id = message.optString("id");
 
-        long at = message.optLong("at");
-        card.addView(
-                text(
-                        DateUtils.formatDateTime(
-                                this,
-                                at,
-                                DateUtils.FORMAT_SHOW_DATE
-                                        | DateUtils.FORMAT_SHOW_TIME
-                                        | DateUtils.FORMAT_SHOW_WEEKDAY
-                                        | DateUtils.FORMAT_ABBREV_ALL),
-                        13,
-                        0xFF5F6368));
+        final long at = message.optLong("at");
+        String when =
+                DateUtils.formatDateTime(
+                        this,
+                        at,
+                        DateUtils.FORMAT_SHOW_DATE
+                                | DateUtils.FORMAT_SHOW_TIME
+                                | DateUtils.FORMAT_SHOW_WEEKDAY
+                                | DateUtils.FORMAT_ABBREV_ALL);
+        String kind = J.str(message, "category", "");
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(
+                text(kind.isEmpty() ? when : when + " · " + kind, 13, look.muted),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView close =
+                symbol(
+                        "mdi:close",
+                        "Supprimer ce message",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                delete(id);
+                            }
+                        });
+        close.setTextSize(20);
+        top.addView(close, new LinearLayout.LayoutParams(dp(44), dp(40)));
+        card.addView(top);
         String title = J.str(message, "title");
         if (title != null && !title.isEmpty()) {
-            TextView view = text(title, 18, 0xFF202124);
+            TextView view = text(title, 18, look.text);
             view.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(view);
         }
-        TextView body = text(message.optString("message"), 16, 0xFF202124);
+        TextView body = text(message.optString("message"), 16, look.text);
         body.setTextIsSelectable(true);
         card.addView(body);
         if (Messages.imagePath(message) != null) card.addView(picture(Messages.imagePath(message), at), pictureSize());
+        String video = J.str(message, "video", "");
+        if (video.equals("ready")) {
+            cardButton(
+                    card,
+                    "▶ Voir la vidéo",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            play(id, at);
+                        }
+                    });
+        } else if (video.equals("recording") && System.currentTimeMillis() - at < 120000) {
+            card.addView(text("Vidéo en préparation…", 14, look.muted));
+        }
+
+        JSONArray replies = message.optJSONArray("replies");
+        for (int i = 0; replies != null && i < replies.length(); i++) {
+            JSONObject reply = replies.optJSONObject(i);
+            TextView view =
+                    text(
+                            "↩ " + J.str(reply, "by", "") + " : "
+                                    + (reply.optBoolean("voice") ? "🎤 message vocal" : J.str(reply, "text", "")),
+                            15,
+                            look.good);
+            view.setPadding(0, dp(6), 0, 0);
+            card.addView(view);
+        }
 
         JSONObject done = message.optJSONObject("done");
         if (done != null) {
-            TextView view = text("✓ " + J.str(done, "label", "") + " · " + J.str(done, "by", ""), 14, 0xFF2E7D32);
+            TextView view = text("✓ " + J.str(done, "label", "") + " · " + J.str(done, "by", ""), 14, look.good);
             view.setPadding(0, dp(8), 0, 0);
             card.addView(view);
         }
@@ -312,7 +734,93 @@ public final class MainActivity extends Activity implements Messages.Listener, L
             params.topMargin = dp(6);
             card.addView(view, params);
         }
+        if (message.optBoolean("reply")) {
+            cardButton(
+                    card,
+                    "Répondre",
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            answer(id);
+                        }
+                    });
+        }
         return card;
+    }
+
+    private void cardButton(LinearLayout card, String label, Runnable action) {
+        Button view = button(label);
+        view.setEnabled(!busy);
+        view.setOnClickListener(click(action));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(6);
+        card.addView(view, params);
+    }
+
+    private void play(String id, final long at) {
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final VideoView view = new VideoView(this);
+        final TextView state = new TextView(this);
+        state.setText("Chargement de la vidéo…");
+        state.setTextColor(0xFFFFFFFF);
+        state.setTextSize(16);
+        state.setGravity(Gravity.CENTER);
+        FrameLayout screen = new FrameLayout(this);
+        screen.addView(view, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+        screen.addView(state, new FrameLayout.LayoutParams(MATCH, MATCH));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setFitsSystemWindows(true);
+        box.addView(screen, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.setMargins(dp(16), dp(8), dp(16), 0);
+        box.addView(saveButton(Images.VIDEO + id, at), params);
+        Button close = button("Fermer");
+        close.setOnClickListener(
+                click(
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                dialog.dismiss();
+                            }
+                        }));
+        LinearLayout.LayoutParams last = new LinearLayout.LayoutParams(MATCH, WRAP);
+        last.setMargins(dp(16), dp(4), dp(16), dp(24));
+        box.addView(close, last);
+        dialog.setContentView(box);
+        dialog.show();
+        view.setOnPreparedListener(
+                new MediaPlayer.OnPreparedListener() {
+                    @Override
+                    public void onPrepared(MediaPlayer player) {
+                        state.setVisibility(View.GONE);
+                        player.setLooping(true);
+                    }
+                });
+        view.setOnErrorListener(
+                new MediaPlayer.OnErrorListener() {
+                    @Override
+                    public boolean onError(MediaPlayer player, int what, int extra) {
+                        state.setVisibility(View.VISIBLE);
+                        state.setText("Ce téléphone ne sait pas lire cette vidéo");
+                        return true;
+                    }
+                });
+        Images.video(
+                this,
+                id,
+                new Images.VideoCallback() {
+                    @Override
+                    public void done(File file) {
+                        if (!dialog.isShowing()) return;
+                        if (file == null) {
+                            state.setText("Vidéo introuvable ou maison injoignable");
+                            return;
+                        }
+                        view.setVideoPath(file.getPath());
+                        view.start();
+                    }
+                });
     }
 
     private LinearLayout.LayoutParams pictureSize() {

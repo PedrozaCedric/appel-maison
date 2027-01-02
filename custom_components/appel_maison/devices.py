@@ -98,6 +98,7 @@ class DeviceManager:
             # Chosen in the panel.
             notify_service=previous.notify_service if previous else NOTIFY_AUTO,
             economy=previous.economy if previous else False,
+            nickname=previous.nickname if previous else "",
             hardware=hardware,
             registered_at=previous.registered_at if previous else now,
             last_seen=now,
@@ -120,6 +121,13 @@ class DeviceManager:
         self._store.async_touch_device(device)
 
     @callback
+    def async_left(self, device_id: str) -> None:
+        """Record when the connection of a device ended."""
+        # It may have been deleted, or registered again, meanwhile.
+        if device := self._store.devices.get(device_id):
+            self.async_touch(device)
+
+    @callback
     def async_set_economy(self, device: Device, economy: bool) -> None:
         """Record whether the phone only connects during calls."""
         device.economy = economy
@@ -127,13 +135,19 @@ class DeviceManager:
 
     @callback
     def async_update(
-        self, device_id: str, name: str, notify_service: str | None
+        self,
+        device_id: str,
+        name: str,
+        notify_service: str | None,
+        nickname: str | None = None,
     ) -> None:
         """Rename a device and choose its backup channel."""
         device = self._store.devices[device_id]
         device.name = name
         if notify_service is not None:
             device.notify_service = notify_service
+        if nickname is not None:
+            device.nickname = nickname.strip()
         self._store.async_touch_device(device)
 
     @callback

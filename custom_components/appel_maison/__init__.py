@@ -18,14 +18,23 @@ import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .api.http import CallImageView, MessageImageView, PairView
+from .api.http import (
+    AudioView,
+    CallImageView,
+    MessageImageView,
+    MessageVideoView,
+    PairView,
+    VoiceView,
+)
 from .api.websocket_admin import ADMIN_COMMANDS
 from .api.websocket_app import APP_COMMANDS
 from .call_manager import CallManager
 from .const import DOMAIN
 from .devices import DeviceManager
 from .history import CallHistory
+from .house import HouseManager
 from .messages import MessageManager
+from .monitor import PhoneMonitor
 from .pairing import PairingCodes
 from .panel import async_register_frontend, async_register_panel, async_remove_panel
 from .push import PushClient
@@ -44,6 +53,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(CallImageView())
     hass.http.register_view(MessageImageView())
+    hass.http.register_view(MessageVideoView())
+    hass.http.register_view(VoiceView())
+    hass.http.register_view(AudioView())
     hass.http.register_view(PairView())
     await async_register_frontend(hass)
     return True
@@ -61,6 +73,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
     calls = CallManager(hass, store, devices, push, history)
     messages = MessageManager(hass, devices, push)
     await messages.async_load()
+    house = HouseManager(hass, store)
+    monitor = PhoneMonitor(hass, store, devices, push, messages)
 
     @callback
     def on_trigger(
@@ -77,7 +91,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
     triggers = TriggerManager(hass, on_trigger)
     pairing = PairingCodes(hass, store)
     entry.runtime_data = AppelMaisonData(
-        store, push, devices, calls, triggers, pairing, history, messages
+        store,
+        push,
+        devices,
+        calls,
+        triggers,
+        pairing,
+        history,
+        messages,
+        house,
+        monitor,
     )
 
     @callback
@@ -93,6 +116,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
         update_triggers()
         devices.async_schedule_config_push()
         history.async_settings_changed()
+        monitor.async_settings_changed()
 
     # Like automations, start listening once Home Assistant has started: the
     # integrations providing the triggers are then set up.
@@ -100,6 +124,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AppelMaisonConfigEntry) 
     entry.async_on_unload(store.async_add_listener(on_config_changed))
     entry.async_on_unload(history.async_start())
     entry.async_on_unload(pairing.async_start())
+    entry.async_on_unload(monitor.async_start())
+    entry.async_on_unload(messages.async_stop)
     entry.async_on_unload(triggers.async_stop)
     entry.async_on_unload(calls.async_shutdown)
     entry.async_on_unload(devices.async_shutdown)

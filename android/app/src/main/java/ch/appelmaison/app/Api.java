@@ -98,6 +98,19 @@ final class Api {
         }
     }
 
+    /** L'utilisateur a coupé cette catégorie de notifications. */
+    static boolean channelBlocked(Context context, String id) {
+        try {
+            Object channel =
+                    NotificationManager.class
+                            .getMethod("getNotificationChannel", String.class)
+                            .invoke(context.getSystemService(Context.NOTIFICATION_SERVICE), id);
+            return channel != null && (Integer) channel.getClass().getMethod("getImportance").invoke(channel) == 0;
+        } catch (ReflectiveOperationException err) {
+            return false;
+        }
+    }
+
     /** Vérifie la connexion plus tard, même téléphone en veille. */
     static void scheduleWatchdog(Context context) {
         PendingIntent intent =

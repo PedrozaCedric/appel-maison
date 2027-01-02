@@ -2,10 +2,12 @@ package ch.appelmaison.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Association et réglages, dans l'espace privé de l'app (jamais sauvegardés). */
 final class Prefs {
-    static final String VERSION = "1.5.0";
+    static final String VERSION = "1.6.0";
 
     private final SharedPreferences prefs;
 
@@ -113,7 +115,47 @@ final class Prefs {
     }
 
     void forgetMessages() {
-        prefs.edit().remove("messages_read").remove("messages_cleared").apply();
+        prefs.edit().remove("messages_read").remove("messages_cleared").remove("messages_deleted").apply();
+    }
+
+    /** Messages supprimés un par un sur ce téléphone. */
+    Set<String> messagesDeleted() {
+        return new HashSet<>(prefs.getStringSet("messages_deleted", new HashSet<String>()));
+    }
+
+    void messagesDeleted(Set<String> ids) {
+        prefs.edit().putStringSet("messages_deleted", ids).apply();
+    }
+
+    // Heures calmes (voir Quiet), en minutes depuis minuit.
+
+    boolean quiet() {
+        return prefs.getBoolean("quiet", false);
+    }
+
+    void quiet(boolean on) {
+        prefs.edit().putBoolean("quiet", on).apply();
+    }
+
+    int quietStart() {
+        return prefs.getInt("quiet_start", 22 * 60);
+    }
+
+    int quietEnd() {
+        return prefs.getInt("quiet_end", 7 * 60);
+    }
+
+    void quietBetween(int start, int end) {
+        prefs.edit().putInt("quiet_start", start).putInt("quiet_end", end).apply();
+    }
+
+    /** Les appels non critiques aussi. */
+    boolean quietCalls() {
+        return prefs.getBoolean("quiet_calls", false);
+    }
+
+    void quietCalls(boolean on) {
+        prefs.edit().putBoolean("quiet_calls", on).apply();
     }
 
     boolean askedNotifications() {

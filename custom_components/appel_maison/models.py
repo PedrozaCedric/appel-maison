@@ -92,6 +92,8 @@ class Device:
     # Manufacturer, model and screen metrics reported by the app, used by the
     # designer to preview the phone (see app-protocol.md).
     hardware: dict[str, Any] | None = None
+    # How the house calls its owner ("Papa"); empty: the name of the user.
+    nickname: str = ""
     revoked: bool = False
     registered_at: str = ""
     last_seen: str = ""

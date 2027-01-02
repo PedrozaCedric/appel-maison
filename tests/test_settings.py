@@ -16,7 +16,38 @@ SETTINGS = {
     },
     "diagnostics": {"trace_latency": False},
     "history": {"enabled": True, "limit": "days", "max_calls": 200, "max_days": 7},
+    "monitor": {"enabled": True, "hours": 6},
+    "check": {
+        "enabled": True,
+        "every": 3,
+        "unit": "days",
+        "time": "09:30:00",
+        "all": False,
+        "device_ids": [DEVICE_A],
+        "notify_success": True,
+    },
+    "house": {
+        "speakers": ["media_player.salon"],
+        "tts": "tts.cloud",
+        "script": "",
+        "replies": ["J'arrive"],
+    },
+    "shortcuts": [
+        {
+            "id": "garage",
+            "label": "Garage",
+            "icon": "mdi:garage",
+            "require_confirm": True,
+            "require_biometric": False,
+            "requires_code": False,
+            "perform": {
+                "perform_action": "cover.toggle",
+                "target": {"entity_id": "cover.garage"},
+            },
+        }
+    ],
 }
+SENT_AS_IS = ("stream", "diagnostics", "history")
 
 
 async def test_settings_saved_and_sent_to_phones(
@@ -36,17 +67,29 @@ async def test_settings_saved_and_sent_to_phones(
     before = (await _cmd(admin, type=f"{DOMAIN}/get_config", device_id=DEVICE_A))[
         "result"
     ]
-    assert before["settings"] == defaults
+    assert before["settings"]["shortcuts"] == []
+    assert before["settings"]["house"]["voice"] is False
+    for key in SENT_AS_IS:
+        assert before["settings"][key] == defaults[key]
 
     saved = await _cmd(admin, type=f"{DOMAIN}/settings/save", settings=SETTINGS)
     assert saved["result"] == SETTINGS
     after = (await _cmd(admin, type=f"{DOMAIN}/get_config", device_id=DEVICE_A))[
         "result"
     ]
-    assert after["settings"] == SETTINGS
+    for key in SENT_AS_IS:
+        assert after["settings"][key] == SETTINGS[key]
+    assert after["settings"]["house"] == {
+        "text": True,
+        "voice": True,
+        "replies": ["J'arrive"],
+    }
+    # The action of a button stays in Home Assistant.
+    assert "perform" not in after["settings"]["shortcuts"][0]
+    assert after["settings"]["shortcuts"][0]["label"] == "Garage"
     assert after["config_version"] > before["config_version"]
 
-    bad = {
+    bad = SETTINGS | {
         "stream": {
             **SETTINGS["stream"],
             "webrtc_port": {"enabled": True, "host": "", "port": 70000},
@@ -55,4 +98,8 @@ async def test_settings_saved_and_sent_to_phones(
     assert not (await _cmd(admin, type=f"{DOMAIN}/settings/save", settings=bad))[
         "success"
     ]
+    for check in ({"time": "25:00"}, {"every": 0}):
+        bad = SETTINGS | {"check": SETTINGS["check"] | check}
+        answer = await _cmd(admin, type=f"{DOMAIN}/settings/save", settings=bad)
+        assert not answer["success"]
     assert (await _cmd(admin, type=f"{DOMAIN}/settings/get"))["result"] == SETTINGS

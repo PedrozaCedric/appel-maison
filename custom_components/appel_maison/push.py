@@ -163,6 +163,24 @@ class PushClient:
         }
         return bool(used)
 
+    @callback
+    def async_push_connected(
+        self, device: Device, kind: str, payload: dict[str, Any]
+    ) -> None:
+        """Send a message only if the phone is connected now."""
+        if self.is_connected(device):
+            blob = encrypt_payload(device.encryption_key, kind, payload)
+            self._send_direct(device, kind, blob)
+
+    async def async_push_channel(
+        self, device: Device, kind: str, payload: dict[str, Any], channel: str
+    ) -> bool:
+        """Send a message through one channel (``direct`` or ``backup``)."""
+        blob = encrypt_payload(device.encryption_key, kind, payload)
+        if channel == "direct":
+            return self._send_direct(device, kind, blob)
+        return await self._send_backup(device, kind, blob)
+
     async def async_test_backup(self, device: Device) -> bool:
         """Send a message through the backup channel only."""
         blob = encrypt_payload(device.encryption_key, PUSH_BACKUP_TEST, {})

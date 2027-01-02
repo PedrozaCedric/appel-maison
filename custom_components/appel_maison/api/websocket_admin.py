@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -9,9 +10,11 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from ..const import DOMAIN, PAIR_LINK, PROTOCOL_VERSION
+from ..monitor import describe
 from ..runtime import AppelMaisonData, get_runtime
 from ..timing import with_summary
 from ..validation import InvalidDefinition, async_validate_definition
@@ -24,6 +27,12 @@ def _runtime(
     if data is None:
         connection.send_error(msg["id"], "not_loaded", "Appel Maison is not loaded")
     return data
+
+
+def _check_result(data: AppelMaisonData, device_id: str) -> dict[str, Any] | None:
+    """Last silent test of a phone, with its result in words."""
+    result = data.store.health.get("results", {}).get(device_id)
+    return result and result | {"text": describe(result)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/info"})
@@ -118,6 +127,8 @@ def ws_devices_list(
                     "has_access": data.devices.has_access(d),
                     "connected": data.push.is_connected(d),
                     "backup": data.push.notify_action(d),
+                    "unreachable": d.id in data.store.health.get("unreachable", []),
+                    "check": _check_result(data, d.id),
                 }
                 for d in data.devices.devices.values()
             ],
@@ -145,6 +156,7 @@ def ws_devices_notify_choices(
         vol.Optional("notify_service"): vol.Match(
             r"^(auto|none|notify\.mobile_app_[a-z0-9_]+)$"
         ),
+        vol.Optional("nickname"): vol.All(str, vol.Length(max=40)),
     }
 )
 @websocket_api.require_admin
@@ -158,7 +170,9 @@ def ws_devices_update(
     if msg["device_id"] not in data.devices.devices:
         connection.send_error(msg["id"], "not_found", "Unknown device")
         return
-    data.devices.async_update(msg["device_id"], msg["name"], msg.get("notify_service"))
+    data.devices.async_update(
+        msg["device_id"], msg["name"], msg.get("notify_service"), msg.get("nickname")
+    )
     connection.send_result(msg["id"])
 
 
@@ -229,6 +243,38 @@ async def ws_devices_test_call(
 
 _BUFFER_MS = vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=60000)))
 
+
+def _time(value: str) -> str:
+    """Accept only a time of day."""
+    try:
+        time.fromisoformat(value)
+    except (TypeError, ValueError) as err:
+        raise vol.Invalid("invalid time") from err
+    return value
+
+
+def _entity(domain: str) -> vol.Any:
+    return vol.Any("", vol.All(cv.string, cv.entity_domain(domain)))
+
+
+_TEXT = vol.All(str, vol.Strip, vol.Length(min=1, max=60))
+
+SHORTCUT_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("label"): _TEXT,
+        vol.Required("icon"): vol.All(str, vol.Length(max=64)),
+        vol.Required("require_confirm"): bool,
+        vol.Required("require_biometric"): bool,
+        vol.Required("requires_code"): bool,
+        vol.Required("perform"): {
+            vol.Required("perform_action"): cv.service,
+            vol.Optional("target"): dict,
+            vol.Optional("data"): dict,
+        },
+    }
+)
+
 SETTINGS_SCHEMA = vol.Schema(
     {
         vol.Required("stream"): {
@@ -254,6 +300,26 @@ SETTINGS_SCHEMA = vol.Schema(
                 vol.Coerce(int), vol.Range(min=1, max=3650)
             ),
         },
+        vol.Required("monitor"): {
+            vol.Required("enabled"): bool,
+            vol.Required("hours"): vol.All(vol.Coerce(int), vol.Range(min=1, max=720)),
+        },
+        vol.Required("check"): {
+            vol.Required("enabled"): bool,
+            vol.Required("every"): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+            vol.Required("unit"): vol.In(["hours", "days"]),
+            vol.Required("time"): _time,
+            vol.Required("all"): bool,
+            vol.Required("device_ids"): [str],
+            vol.Required("notify_success"): bool,
+        },
+        vol.Required("house"): {
+            vol.Required("speakers"): [cv.entity_domain("media_player")],
+            vol.Required("tts"): _entity("tts"),
+            vol.Required("script"): _entity("script"),
+            vol.Required("replies"): vol.All([_TEXT], vol.Length(max=6)),
+        },
+        vol.Required("shortcuts"): vol.All([SHORTCUT_SCHEMA], vol.Length(max=12)),
     }
 )
 
@@ -341,6 +407,40 @@ def ws_settings_save(
         connection.send_result(msg["id"], data.store.settings)
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/check/get"})
+@websocket_api.require_admin
+@callback
+def ws_check_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return when the next test of the phones is due."""
+    if data := _runtime(hass, connection, msg):
+        due = data.monitor.next_run()
+        connection.send_result(msg["id"], {"next_run": due and due.isoformat()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/check/run",
+        vol.Required("device_ids"): [str],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_check_run(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Test phones now, silently (up to a minute)."""
+    if data := _runtime(hass, connection, msg):
+        devices = data.devices.resolve_targets(
+            {"all": False, "device_ids": msg["device_ids"], "user_ids": []}
+        )
+        await data.monitor.async_check(devices=devices)
+        connection.send_result(
+            msg["id"], {device.id: _check_result(data, device.id) for device in devices}
+        )
+
+
 # Designer -----------------------------------------------------------------
 
 
@@ -410,6 +510,8 @@ ADMIN_COMMANDS = (
     ws_history,
     ws_settings_get,
     ws_settings_save,
+    ws_check_get,
+    ws_check_run,
     ws_favorites_get,
     ws_favorites_save,
     ws_pairing_create,

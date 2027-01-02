@@ -26,7 +26,8 @@ from .timing import with_summary
 TO_REDACT = {"encryption_key", "refresh_token_id"}
 # Contents of the screens and of the data sources, address of the WebRTC port.
 CONTENT_TO_REDACT = {"text", "template", "url"}
-SETTINGS_TO_REDACT = {"host"}
+# A quick button may hold a code in its data.
+SETTINGS_TO_REDACT = {"host", "data"}
 
 # Fields of the triggers and conditions kept: what they listen to. Any other
 # one is redacted, since integrations may add fields holding secrets.

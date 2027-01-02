@@ -1,37 +1,34 @@
 package ch.appelmaison.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
-import android.text.InputType;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import java.util.Locale;
 import org.json.JSONObject;
 
 /** L'appel en plein écran, par-dessus l'écran verrouillé. */
 public final class CallActivity extends Activity implements Calls.Listener, Screen.Actions {
-    private static final int UNLOCK = 1;
-
     private FrameLayout frame;
     private Screen screen;
     private String drawn = "";
     private String callId;
-    private JSONObject pending;
+    private final Guard guard = new Guard(this);
+    /** Micro posé sur l'écran, une fois l'appel pris. */
+    private TextView talk;
     private String pendingCall;
     private WindowInsets insets;
     private TextToSpeech speech;
@@ -80,6 +77,7 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
 
     @Override
     protected void onDestroy() {
+        Voice.cancel(this);
         Calls.removeListener(this);
         if (screen != null) screen.release();
         if (speech != null) speech.shutdown();
@@ -115,6 +113,8 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
             frame.removeAllViews();
             screen = new Screen(this, call, landscape, this);
             frame.addView(screen.root);
+            talk = call.mine && new House(this).voice ? talkButton() : null;
+            if (talk != null) frame.addView(talk);
             applyInsets();
             callId = call.id;
             call.mark("screen");
@@ -131,6 +131,38 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
                 insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(),
                 insets.getSystemWindowInsetBottom());
+        if (talk != null) ((FrameLayout.LayoutParams) talk.getLayoutParams()).rightMargin = dp(12) + insets.getSystemWindowInsetRight();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    /** Parle dans les enceintes de la maison pendant l'appel. */
+    private TextView talkButton() {
+        TextView button = new TextView(this);
+        button.setTypeface(Mdi.font(this));
+        button.setText(Mdi.glyph(this, "mdi:microphone"));
+        button.setTextSize(28);
+        button.setTextColor(0xFFFFFFFF);
+        button.setGravity(Gravity.CENTER);
+        button.setContentDescription("Parler à la maison");
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setColor(0xCC1565C0);
+        button.setBackground(shape);
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(dp(60), dp(60), Gravity.END | Gravity.CENTER_VERTICAL);
+        params.rightMargin = dp(12);
+        button.setLayoutParams(params);
+        button.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        Voice.open(CallActivity.this, null);
+                    }
+                });
+        return button;
     }
 
     /** Volume bas ou haut : coupe la sonnerie sans refuser l'appel. */
@@ -169,76 +201,20 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
     @Override
     public void onAction(final JSONObject action) {
         pendingCall = callId;
-        if (!action.optBoolean("require_confirm")) {
-            unlock(action);
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setMessage(J.str(action, "label", "Continuer") + " ?")
-                .setNegativeButton("Annuler", null)
-                .setPositiveButton(
-                        "Oui",
-                        new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface dialog, int which) {
-                                unlock(action);
-                            }
-                        })
-                .show();
-    }
-
-    /** Empreinte, visage ou code du téléphone, demandés par Android lui-même. */
-    @SuppressWarnings("deprecation")
-    private void unlock(JSONObject action) {
-        if (!action.optBoolean("require_biometric")) {
-            askCode(action);
-            return;
-        }
-        Intent intent =
-                ((KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE))
-                        .createConfirmDeviceCredentialIntent("Appel Maison", J.str(action, "label", "Confirmer"));
-        if (intent == null) {
-            Calls.toast("Ce bouton exige un verrouillage d'écran (code ou empreinte) sur ce téléphone");
-            return;
-        }
-        pending = action;
-        startActivityForResult(intent, UNLOCK);
+        guard.ask(
+                action,
+                new Guard.Allowed() {
+                    @Override
+                    public void go(String code) {
+                        run(action, code);
+                    }
+                });
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        JSONObject action = pending;
-        pending = null;
-        if (request == UNLOCK && result == RESULT_OK && action != null) askCode(action);
-    }
-
-    private void askCode(final JSONObject action) {
-        if (!action.optBoolean("requires_code")) {
-            run(action, null);
-            return;
-        }
-        final EditText field = new EditText(this);
-        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        field.setHint("Code");
-        AlertDialog dialog =
-                new AlertDialog.Builder(this)
-                        .setTitle(J.str(action, "label", "Code"))
-                        .setView(field)
-                        .setNegativeButton("Annuler", null)
-                        .setPositiveButton(
-                                "Valider",
-                                new DialogInterface.OnClickListener() {
-                                    @Override
-                                    public void onClick(DialogInterface box, int which) {
-                                        run(action, field.getText().toString());
-                                    }
-                                })
-                        .create();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        dialog.show();
+        guard.result(request, result);
     }
 
     private void run(JSONObject action, String code) {
@@ -275,7 +251,9 @@ public final class CallActivity extends Activity implements Calls.Listener, Scre
         if (screen == null || screen.speeches.isEmpty()) return;
         // Un appel réglé sur « vibreur seul » ne parle pas avant qu'on réponde.
         Calls.Call call = current();
-        if (call != null && !call.mine && new Prefs(this).vibrateOnly(call.priority)) return;
+        if (call != null
+                && !call.mine
+                && (new Prefs(this).vibrateOnly(call.priority) || Quiet.call(this, call.priority))) return;
         if (speech == null) {
             speech =
                     new TextToSpeech(

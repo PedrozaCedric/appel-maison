@@ -32,6 +32,43 @@ export interface Settings {
   diagnostics: { trace_latency: boolean };
   /** Only for Home Assistant: call history kept by Appel Maison, and its limit. */
   history: HistorySettings;
+  /** Alert when a phone gives no sign of life. */
+  monitor: { enabled: boolean; hours: number };
+  /** Silent test of the phones, at a chosen interval. */
+  check: CheckSettings;
+  /** Where the texts and the voice sent by the phones are played. */
+  house: { speakers: string[]; tts: string; script: string; replies: string[] };
+  shortcuts: Shortcut[];
+}
+
+export interface CheckSettings {
+  enabled: boolean;
+  every: number;
+  unit: "hours" | "days";
+  /** Time of the test, for an interval in days. */
+  time: string;
+  /** Every phone, or only `device_ids`. */
+  all: boolean;
+  device_ids: string[];
+  notify_success: boolean;
+}
+
+/** Quick button of the app. */
+export interface Shortcut {
+  id: string;
+  label: string;
+  icon: string;
+  require_confirm: boolean;
+  require_biometric: boolean;
+  requires_code: boolean;
+  perform: { perform_action: string; target?: Record<string, unknown>; data?: Record<string, unknown> };
+}
+
+/** Last silent test of a phone. */
+export interface CheckResult {
+  at: string;
+  status: "ok" | "problem" | "silent" | "outdated";
+  text: string;
 }
 
 export interface HistorySettings {
@@ -249,6 +286,11 @@ export interface Device {
   notify_service: string;
   /** Action used by the backup channel now, without "notify."; null: none. */
   backup: string | null;
+  /** How the house calls its owner; empty: the name of the user. */
+  nickname: string;
+  /** No sign of life for longer than the limit of the settings. */
+  unreachable: boolean;
+  check: CheckResult | null;
   revoked: boolean;
   /** False when revoked, or its token or user was deleted in Home Assistant: it does not ring. */
   has_access: boolean;

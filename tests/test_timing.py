@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from pytest_homeassistant_custom_component.common import async_capture_events
 
-from custom_components.appel_maison.const import DOMAIN, EVENT_CALL_TIMING
+from custom_components.appel_maison.const import (
+    DEFAULT_SETTINGS,
+    DOMAIN,
+    EVENT_CALL_TIMING,
+)
 from custom_components.appel_maison.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -14,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from .conftest import DOORBELL, SEND_MS, new_key
 from .test_integration import DEVICE_A, _cmd, _register
 
-TRACING = {
+TRACING = DEFAULT_SETTINGS | {
     "stream": {
         "hls_buffer_ms": None,
         "hls_live_offset_ms": None,

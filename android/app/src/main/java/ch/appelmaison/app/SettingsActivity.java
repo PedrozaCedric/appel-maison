@@ -2,6 +2,7 @@ package ch.appelmaison.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -23,6 +24,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.TimePicker;
 import java.io.IOException;
 import java.util.Arrays;
 import org.json.JSONArray;
@@ -36,6 +38,7 @@ public final class SettingsActivity extends Activity implements Link.StateListen
     private static final String[] PRIORITIES = {"critical", "high", "normal"};
 
     private LinearLayout page;
+    private Look look;
     private boolean pairing;
     /** Essai du réveil en cours. */
     private boolean testing;
@@ -54,6 +57,7 @@ public final class SettingsActivity extends Activity implements Link.StateListen
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        look = new Look(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
         page = new LinearLayout(this);
@@ -186,6 +190,8 @@ public final class SettingsActivity extends Activity implements Link.StateListen
         ringtone(prefs, "high", "Urgente", "Suit le mode du téléphone.");
         ringtone(prefs, "normal", "Normale", "Suit le mode du téléphone.");
 
+        quiet(prefs);
+
         heading("Ce téléphone");
         text("Version " + Prefs.VERSION);
         button(
@@ -196,6 +202,77 @@ public final class SettingsActivity extends Activity implements Link.StateListen
                         confirmUnpair();
                     }
                 });
+    }
+
+    private void quiet(final Prefs prefs) {
+        heading("Heures calmes");
+        final boolean on = prefs.quiet();
+        text(
+                on
+                        ? "De " + Quiet.label(prefs.quietStart()) + " à " + Quiet.label(prefs.quietEnd())
+                                + ", les messages arrivent sans son."
+                                + (prefs.quietCalls() ? " Les appels normaux et urgents s'affichent sans sonner." : "")
+                                + " Un appel critique sonne toujours."
+                        : "La nuit, les messages peuvent arriver sans son. Un appel critique sonne toujours.");
+        button(
+                on ? "Désactiver les heures calmes" : "Activer les heures calmes",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        prefs.quiet(!on);
+                        draw();
+                    }
+                });
+        if (!on) return;
+        button(
+                "Changer les heures",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        quietStart(prefs);
+                    }
+                });
+        final boolean calls = prefs.quietCalls();
+        button(
+                calls ? "Laisser sonner les appels non critiques" : "Ne pas faire sonner les appels non critiques",
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        prefs.quietCalls(!calls);
+                        draw();
+                    }
+                });
+    }
+
+    private void quietStart(final Prefs prefs) {
+        time(
+                "Début des heures calmes",
+                prefs.quietStart(),
+                new TimePickerDialog.OnTimeSetListener() {
+                    @Override
+                    public void onTimeSet(TimePicker view, int hour, int minute) {
+                        quietEnd(prefs, hour * 60 + minute);
+                    }
+                });
+    }
+
+    private void quietEnd(final Prefs prefs, final int start) {
+        time(
+                "Fin des heures calmes",
+                prefs.quietEnd(),
+                new TimePickerDialog.OnTimeSetListener() {
+                    @Override
+                    public void onTimeSet(TimePicker view, int hour, int minute) {
+                        prefs.quietBetween(start, hour * 60 + minute);
+                        draw();
+                    }
+                });
+    }
+
+    private void time(String title, int value, TimePickerDialog.OnTimeSetListener chosen) {
+        TimePickerDialog dialog = new TimePickerDialog(this, chosen, value / 60, value % 60, true);
+        dialog.setTitle(title);
+        dialog.show();
     }
 
     private void battery(final Prefs prefs) {
@@ -544,15 +621,15 @@ public final class SettingsActivity extends Activity implements Link.StateListen
     }
 
     private void title(String value) {
-        add(value, 28, 0xFF0D47A1, 0).setTypeface(Typeface.DEFAULT_BOLD);
+        add(value, 28, look.title, 0).setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     private void heading(String value) {
-        add(value, 18, 0xFF1565C0, 24).setTypeface(Typeface.DEFAULT_BOLD);
+        add(value, 18, look.heading, 24).setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     private void text(String value) {
-        add(value, 16, 0xFF202124, 8);
+        add(value, 16, look.text, 8);
     }
 
     private void button(String label, final Runnable action) {

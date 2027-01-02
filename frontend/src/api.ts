@@ -3,6 +3,7 @@
 import type {
   CallDefinition,
   CallRecord,
+  CheckResult,
   Device,
   HaUser,
   HomeAssistant,
@@ -32,8 +33,14 @@ export const api = {
   listDevices: (hass: HomeAssistant) =>
     hass.callWS<Device[]>({ type: `${P}/devices/list` }),
 
-  updateDevice: (hass: HomeAssistant, deviceId: string, name: string, notifyService: string) =>
-    hass.callWS<void>({ type: `${P}/devices/update`, device_id: deviceId, name, notify_service: notifyService }),
+  updateDevice: (hass: HomeAssistant, deviceId: string, name: string, notifyService: string, nickname: string) =>
+    hass.callWS<void>({
+      type: `${P}/devices/update`,
+      device_id: deviceId,
+      name,
+      notify_service: notifyService,
+      nickname,
+    }),
 
   /** Phones of the official Home Assistant app, for the backup channel. */
   notifyChoices: (hass: HomeAssistant) => hass.callWS<string[]>({ type: `${P}/devices/notify_choices` }),
@@ -55,6 +62,13 @@ export const api = {
 
   saveSettings: (hass: HomeAssistant, settings: Settings) =>
     hass.callWS<Settings>({ type: `${P}/settings/save`, settings }),
+
+  /** When the next silent test is due (null: disabled). */
+  nextCheck: (hass: HomeAssistant) => hass.callWS<{ next_run: string | null }>({ type: `${P}/check/get` }),
+
+  /** Tests phones now: up to a minute. */
+  runCheck: (hass: HomeAssistant, deviceIds: string[]) =>
+    hass.callWS<Record<string, CheckResult>>({ type: `${P}/check/run`, device_ids: deviceIds }),
 
   history: (hass: HomeAssistant) =>
     hass.callWS<CallRecord[]>({ type: `${P}/history` }),

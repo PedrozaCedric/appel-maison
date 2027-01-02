@@ -10,10 +10,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Log;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -24,9 +26,11 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Téléchargement des photos de l'appel. */
+/** Téléchargement des photos et des vidéos. */
 final class Images {
     static final String MESSAGE = "/api/appel_maison/message_image/";
+
+    static final String VIDEO = "/api/appel_maison/message_video/";
 
     interface Callback {
         void done(Bitmap bitmap);
@@ -110,28 +114,90 @@ final class Images {
                     public void run() {
                         File[] files = folder(context).listFiles();
                         for (int i = 0; files != null && i < files.length; i++) {
-                            if (!ids.contains(files[i].getName()) && !files[i].delete()) Log.i(Api.TAG, "photo gardée");
+                            if (!ids.contains(files[i].getName().split("\\.")[0]) && !files[i].delete()) Log.i(Api.TAG, "photo gardée");
                         }
                     }
                 });
     }
 
-    private static byte[] download(Context context, String path) throws IOException {
-        Prefs prefs = new Prefs(context);
-        HttpURLConnection http = (HttpURLConnection) new URL(absolute(context, path)).openConnection();
+    interface VideoCallback {
+        /** Null si la vidéo n'a pas pu être chargée. */
+        void done(File file);
+    }
+
+    /** Charge la vidéo d'un message, gardée ensuite avec les photos. */
+    static void video(final Context context, final String id, final VideoCallback callback) {
+        POOL.execute(
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        File file = null;
+                        try {
+                            file = videoFile(context, id);
+                        } catch (IOException | RuntimeException err) {
+                            Log.i(Api.TAG, "vidéo : " + err);
+                        }
+                        final File result = file;
+                        MAIN.post(
+                                new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        callback.done(result);
+                                    }
+                                });
+                    }
+                });
+    }
+
+    private static File videoFile(Context context, String id) throws IOException {
+        File file = new File(folder(context), id + ".mp4");
+        if (file.exists()) return file;
+        if (!folder(context).exists() && !folder(context).mkdirs()) throw new IOException("cache indisponible");
+        // Directement sur le disque : une vidéo peut être lourde.
+        File temporary = File.createTempFile("video", null, context.getCacheDir());
+        HttpURLConnection http = open(context, VIDEO + id);
         try {
-            http.setConnectTimeout(8000);
-            http.setReadTimeout(15000);
-            // Le jeton ne part que vers Home Assistant.
-            if (path.startsWith("/")) {
-                http.setInstanceFollowRedirects(false);
-                http.setRequestProperty("Authorization", "Bearer " + prefs.token());
-            }
+            if (http.getResponseCode() != 200) throw new IOException("réponse " + http.getResponseCode());
+            copy(http.getInputStream(), new FileOutputStream(temporary));
+            if (!temporary.renameTo(file)) throw new IOException("cache indisponible");
+            return file;
+        } finally {
+            http.disconnect();
+            if (temporary.exists() && !temporary.delete()) Log.i(Api.TAG, "fichier temporaire gardé");
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        try {
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        } finally {
+            in.close();
+            out.close();
+        }
+    }
+
+    private static byte[] download(Context context, String path) throws IOException {
+        HttpURLConnection http = open(context, path);
+        try {
             if (http.getResponseCode() != 200) throw new IOException("réponse " + http.getResponseCode());
             return Pairing.readBytes(http.getInputStream());
         } finally {
             http.disconnect();
         }
+    }
+
+    private static HttpURLConnection open(Context context, String path) throws IOException {
+        HttpURLConnection http = (HttpURLConnection) new URL(absolute(context, path)).openConnection();
+        http.setConnectTimeout(8000);
+        http.setReadTimeout(15000);
+        // Le jeton ne part que vers Home Assistant.
+        if (path.startsWith("/")) {
+            http.setInstanceFollowRedirects(false);
+            http.setRequestProperty("Authorization", "Bearer " + new Prefs(context).token());
+        }
+        return http;
     }
 
     // Enregistrement ---------------------------------------------------------
@@ -149,10 +215,16 @@ final class Images {
                     public void run() {
                         String problem = null;
                         try {
-                            store(context, bytes(context, path), at);
+                            if (path.startsWith(VIDEO)) {
+                                File file = videoFile(context, path.substring(VIDEO.length()));
+                                store(context, new FileInputStream(file), "video/mp4", at);
+                            } else {
+                                byte[] data = bytes(context, path);
+                                store(context, new ByteArrayInputStream(data), type(data), at);
+                            }
                         } catch (IOException | RuntimeException err) {
                             Log.w(Api.TAG, "enregistrement", err);
-                            problem = "Photo introuvable ou maison injoignable";
+                            problem = "Fichier introuvable ou maison injoignable";
                         }
                         final String answer = problem;
                         MAIN.post(
@@ -166,26 +238,36 @@ final class Images {
                 });
     }
 
-    /** Android 10 et plus : aucune autorisation nécessaire pour ses propres photos. */
-    private static void store(Context context, byte[] data, long at) throws IOException {
+    private static String type(byte[] data) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(data, 0, data.length, options);
         if (options.outMimeType == null) throw new IOException("format inconnu");
+        return options.outMimeType;
+    }
+
+    /** Android 10 et plus : aucune autorisation nécessaire pour ses propres photos. */
+    private static void store(Context context, InputStream data, String type, long at) throws IOException {
+        boolean video = type.startsWith("video/");
         String name = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(new Date(at));
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
-        values.put("_display_name", "Maison_" + name + "." + options.outMimeType.replace("image/", "").replace("jpeg", "jpg"));
-        values.put("mime_type", options.outMimeType);
+        values.put("_display_name", "Maison_" + name + "." + type.substring(6).replace("jpeg", "jpg"));
+        values.put("mime_type", type);
         values.put("datetaken", at);
-        values.put("relative_path", "Pictures/Appel Maison");
+        values.put("relative_path", (video ? "Movies" : "Pictures") + "/Appel Maison");
         values.put("is_pending", 1);
-        Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        Uri uri = 
+                resolver.insert(
+                        video
+                                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values);
         if (uri == null) throw new IOException("galerie indisponible");
         try {
             OutputStream out = resolver.openOutputStream(uri);
             if (out == null) throw new IOException("galerie indisponible");
-            write(out, data);
+            copy(data, out);
             ContentValues ready = new ContentValues();
             ready.put("is_pending", 0);
             resolver.update(uri, ready, null, null);

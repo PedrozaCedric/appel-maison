@@ -73,6 +73,22 @@
         "tag": {
           "name": "Tag",
           "description": "A new message with the same tag replaces the previous one."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Groups the messages in the app, e.g. Doorbell, Alarm, Technical."
+        },
+        "reply": {
+          "name": "Allow replies",
+          "description": "The phones can answer with a text or a voice message, played in the house."
+        },
+        "video": {
+          "name": "Video",
+          "description": "Camera recorded for a few seconds; the video is added to the message."
+        },
+        "video_seconds": {
+          "name": "Video length",
+          "description": "Length of the video."
         }
       }
     }

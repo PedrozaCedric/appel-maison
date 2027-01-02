@@ -62,7 +62,21 @@ final class Ringer {
         return priority.equals("critical") ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_RINGTONE;
     }
 
+    /** Un son est-il lisible pour cette priorité ? Rien ne se fait entendre. */
+    boolean canPlay(String priority) {
+        MediaPlayer ready =
+                open(priority, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+        if (ready != null) ready.release();
+        return ready != null;
+    }
+
     private void play(String priority, AudioAttributes audio) {
+        player = open(priority, audio);
+        if (player != null) player.start();
+    }
+
+    /** Le premier son lisible, prêt à jouer ; null s'il n'y en a aucun. */
+    private MediaPlayer open(String priority, AudioAttributes audio) {
         String chosen = new Prefs(context).ringtone(priority);
         Uri[] candidates = {
             chosen == null ? null : Uri.parse(chosen),
@@ -79,14 +93,13 @@ final class Ringer {
                 attempt.setDataSource(context, uri);
                 attempt.setLooping(true);
                 attempt.prepare();
-                attempt.start();
-                player = attempt;
-                return;
+                return attempt;
             } catch (IOException | RuntimeException err) {
                 Log.w(Api.TAG, "sonnerie " + uri + " : " + err);
                 attempt.release();
             }
         }
+        return null;
     }
 
     /** Baisse la sonnerie pendant un message parlé. */

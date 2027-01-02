@@ -19,6 +19,7 @@ export class CbDevicesView extends LitElement {
     _renaming: { state: true },
     _name: { state: true },
     _notify: { state: true },
+    _nickname: { state: true },
     _choices: { state: true },
   };
 
@@ -32,6 +33,7 @@ export class CbDevicesView extends LitElement {
   /** Backup channel in the open form, and the ones to choose from. */
   declare _notify: string | undefined;
   declare _choices: string[] | undefined;
+  declare _nickname: string | undefined;
 
   private _poll?: ReturnType<typeof setInterval>;
 
@@ -61,7 +63,7 @@ export class CbDevicesView extends LitElement {
     const name = this._name?.trim();
     this._renaming = undefined;
     if (name) {
-      void this._run(() => api.updateDevice(this.hass, device.id, name, this._notify ?? "auto"));
+      void this._run(() => api.updateDevice(this.hass, device.id, name, this._notify ?? "auto", this._nickname?.trim() ?? ""));
     }
   }
 
@@ -72,6 +74,7 @@ export class CbDevicesView extends LitElement {
           this.hass,
           [
             { name: "name", required: true, selector: { text: {} } },
+            { name: "nickname", selector: { text: {} } },
             {
               name: "notify",
               required: true,
@@ -89,13 +92,14 @@ export class CbDevicesView extends LitElement {
               },
             },
           ],
-          { name: this._name, notify: this._notify },
-          { name: "Nom du téléphone", notify: "Canal de secours (app officielle Home Assistant)" },
+          { name: this._name, notify: this._notify, nickname: this._nickname },
+          { name: "Nom du téléphone", nickname: "Nom dit à la maison (ex. Papa)", notify: "Canal de secours (app officielle Home Assistant)" },
           (v) => {
             this._name = v.name;
             this._notify = v.notify;
+            this._nickname = v.nickname ?? "";
           },
-          { notify: "Réveille ce téléphone quand la connexion directe est coupée. Choisir ce même téléphone." },
+          { nickname: "« Papa dit : J'arrive ». Vide : le nom de l'utilisateur.", notify: "Réveille ce téléphone quand la connexion directe est coupée. Choisir ce même téléphone." },
         )}
         <div class="row">
           <button @click=${() => (this._renaming = undefined)}>Annuler</button>
@@ -153,6 +157,14 @@ export class CbDevicesView extends LitElement {
                             >`
                         : nothing}
                     </div>
+                    ${device.has_access && device.unreachable
+                      ? html`<div><span class="badge warn">injoignable : une alarme ne le ferait pas sonner</span></div>`
+                      : nothing}
+                    ${device.has_access && device.check
+                      ? html`<div class="muted">
+                          ${device.check.status === "ok" ? "✅" : "⚠️"} Essai du ${formatDate(device.check.at)} : ${device.check.text}
+                        </div>`
+                      : nothing}
                     <div class="muted">
                       ${this._userName(device.user_id)} · app ${device.app_version} · vu
                       ${formatDate(device.last_seen)}
@@ -163,6 +175,7 @@ export class CbDevicesView extends LitElement {
                     this._renaming = device.id;
                     this._name = device.name;
                     this._notify = device.notify_service;
+                    this._nickname = device.nickname;
                     void api.notifyChoices(this.hass).then((c) => (this._choices = c), showError);
                   })}
                   ${device.revoked
